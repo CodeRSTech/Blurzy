@@ -6,7 +6,9 @@ recorded as part of the change, not reconstructed months later. See the
 
 ## Unreleased
 
-No unreleased changes.
+### Documentation
+
+- Link to the portfolio from the project homepage and documentation.
 
 ## 1.2.0 - 2026-10-25
 

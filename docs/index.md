@@ -36,4 +36,5 @@ requirements vary. Review annotations and exported video before relying on
 automated redaction.
 
 [Project homepage](https://CodeRSTech.github.io/Blurzy/) ·
-[Source repository](https://github.com/CodeRSTech/Blurzy)
+[Source repository](https://github.com/CodeRSTech/Blurzy) ·
+[Portfolio](https://www.rishbhsharma.in)
