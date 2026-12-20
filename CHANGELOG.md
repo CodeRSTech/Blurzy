@@ -9,6 +9,7 @@ recorded as part of the change, not reconstructed months later. See the
 ### Documentation
 
 - Link to the portfolio from the project homepage and documentation.
+- Add the Umami analytics tracker to the project homepage and documentation pages.
 
 ## 1.2.0 - 2026-10-25
 
