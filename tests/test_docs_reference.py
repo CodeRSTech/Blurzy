@@ -45,6 +45,10 @@ class ReferenceTests(unittest.TestCase):
         self.write("docs/architecture/overview.md", "# Architecture\n\n[Package notes](index.md)\n")
         self.note = "# Package notes\n\nSource: `src/app/`\n\nKeep this prose.\n"
         self.write("docs/architecture/app.md", self.note)
+        self.write(
+            "docs/overrides/main.html",
+            (ROOT / "docs" / "overrides" / "main.html").read_text(encoding="utf-8"),
+        )
         settings = yaml.load((ROOT / "mkdocs.yml").read_text(encoding="utf-8"), Loader=yaml.Loader)
         settings["hooks"] = [str(ROOT / "scripts" / "docs_reference.py")]
         settings["plugins"] = [
