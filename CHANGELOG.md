@@ -6,10 +6,10 @@ recorded as part of the change, not reconstructed months later. See the
 
 ## Unreleased
 
-### Documentation
+### Added
 
-- Link to the portfolio from the project homepage and documentation.
-- Add the Umami analytics tracker to the project homepage and documentation pages.
+- Added Zensical alongside MkDocs as a gradual documentation-build compatibility
+  check, retaining MkDocs for the production Pages deployment.
 
 ## 1.2.0 - 2026-10-25
 

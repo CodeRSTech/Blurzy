@@ -108,6 +108,19 @@ cp docs/assets/icon.ico site/favicon.ico
 python -m http.server --directory site 8000
 ```
 
+Zensical can also read the same `mkdocs.yml` while migration compatibility is
+evaluated:
+
+```console
+zensical build
+zensical serve
+```
+
+Keep MkDocs as the production build until Zensical support for the custom
+`hooks`-based API generation and all used plugins is confirmed. Zensical builds
+may overwrite `site/docs`; run MkDocs afterward to restore the production
+artifact.
+
 Visit `http://localhost:8000/` for the homepage and
 `http://localhost:8000/docs/` for the documentation.
 

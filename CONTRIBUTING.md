@@ -63,6 +63,10 @@ python -m pip install -r requirements-docs.txt
 python -m mkdocs build --strict
 ```
 
+Zensical compatibility is evaluated separately with `zensical build` or
+`zensical serve`. Keep MkDocs as the production safety net until Zensical
+supports the project's hooks, plugins, and generated API pages.
+
 Update the relevant guide under `docs/` when you change workflows, interfaces,
 or architecture, and keep docstrings in `src` accurate, since they feed the
 generated API reference. See
