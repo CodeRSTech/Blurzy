@@ -11,6 +11,7 @@ Context: Provides reusable helpers across application layers at this architectur
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import Protocol, final
 
@@ -249,6 +250,7 @@ class AppPreferencesStore:
     Layer: Shared utilities.
     Context: Provides reusable cross-layer behavior without owning workflow state.
     """
+    _RECENT_PROJECTS = "history/recent_projects"
     _KEYS = {
         "startup_fullscreen": "preferences/startup_fullscreen",
         "default_theme": "preferences/default_theme",
@@ -296,6 +298,32 @@ class AppPreferencesStore:
 
             settings = QSettings()
         self._settings = settings
+
+    def recent_projects(self) -> list[str]:
+        """Return up to five project paths, newest first, without probing external drives."""
+        value = self._settings.value(self._RECENT_PROJECTS, [])
+        if isinstance(value, str):
+            value = [value]
+        if not isinstance(value, list):
+            return []
+        return [path for path in value if isinstance(path, str) and path.strip()][:5]
+
+    def remember_project(self, file_path: str) -> None:
+        """Remember a successful open or save outside the editable settings form.
+
+        Args:
+            file_path: Project path to promote to the front of local history.
+        """
+        path = os.path.abspath(file_path)
+        others = [p for p in self.recent_projects() if os.path.normcase(p) != os.path.normcase(path)]
+        self._settings.setValue(self._RECENT_PROJECTS, [path, *others[:4]])
+        self._settings.setValue(self._KEYS["last_project_directory"], os.path.dirname(path))
+        self._settings.sync()
+
+    def clear_recent_projects(self) -> None:
+        """Forget local project history without modifying any project files."""
+        self._settings.setValue(self._RECENT_PROJECTS, [])
+        self._settings.sync()
 
     def load(self) -> AppPreferences:
         """

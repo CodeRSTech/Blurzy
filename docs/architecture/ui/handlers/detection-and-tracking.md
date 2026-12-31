@@ -186,8 +186,8 @@ of the slot, uncaught by the handler.
    "Tracking in progress: N/M".
 5. **Finish.** `finished_processing` runs `_on_tracking_finished`, which calls
    `sync_tracking_cache` to copy the worker's result into **C** and the filtered
-   machine boxes into **D**, ends the loading state, switches the bottom panel to
-   the Tracking tab, and renders. Layers are only written at this point; a
+   machine boxes into **D** and ends the loading state. Only the active session
+   switches to the Tracking tab and redraws. Results are written at this point; a
    stopped or failed run leaves C and D empty because they were cleared at start.
 6. **Failure.** `error_occurred` ends the loading state and shows "Tracking
    Error". Because `finished_processing` still follows, the finish slot also

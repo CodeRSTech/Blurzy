@@ -62,13 +62,15 @@ class TestStart:
         with pytest.raises(UnsupportedLayerException):
             manager.start(MagicMock(), "hungarian", VideoDataLayer.C)
 
-    def test_start_raises_for_empty_source_layer(self):
+    @pytest.mark.parametrize("empty", [{}, {0: [], 1: []}])
+    def test_start_raises_for_empty_source_layer(self, empty):
         repo = MagicMock()
-        repo.get_session_by_id.return_value = _make_session(source_data={})
+        repo.get_session_by_id.return_value = _make_session(source_data=empty)
         manager = TrackingWorkerManager(repo, MagicMock())
 
         with pytest.raises(EmptyLayerException):
             manager.start(MagicMock(), "hungarian", VideoDataLayer.A)
+        repo.get_session_by_id.return_value.data.clear_layers_by_name.assert_not_called()
 
     def test_start_seeds_uninitialized_layer_b_frames_from_filtered_layer_a(self):
         def box(box_id: str, confidence: float, label: str = "person") -> BBoxViewModel:

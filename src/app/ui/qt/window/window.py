@@ -17,10 +17,11 @@ from typing import TYPE_CHECKING
 from typing import final, override
 
 from PySide6 import QtWidgets
-from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtCore import QSignalBlocker, Qt, Signal, Slot
 from PySide6.QtGui import QAction
 
 from app.domain import VideoDataLayerGroup
+from app.shared.distribution import APP_NAME
 from app.shared.logging_cfg import get_logger
 from app.ui.qt import sections
 from app.ui.qt.shared.layout_shortcuts import create_vbox_layout
@@ -31,11 +32,15 @@ from app.ui.view_state.bbox_selection_state import BBoxSelectionState
 from app.ui.view_state.selection_history_state import SelectionHistoryState
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
-    from PySide6.QtGui import QCloseEvent
+    from PySide6.QtCore import QMimeData
+    from PySide6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent
     from app.domain import SessionId, ModelSelectionViewModel, SessionSettingsViewModel
 
 
 logger = get_logger("UI->MainWindow")
+
+_VIDEO_EXTENSIONS = (".mp4", ".avi", ".mov", ".mkv", ".wmv", ".m4v")
+_VIDEO_FILTER = "Video Files (" + " ".join(f"*{ext}" for ext in _VIDEO_EXTENSIONS) + ");;All Files (*)"
 
 
 def _reset_qt_progress_bar(progress_bar: QtWidgets.QProgressBar, label: str) -> None:
@@ -53,6 +58,8 @@ class Window(QtWidgets.QMainWindow):
     """
 
     open_videos_requested = Signal(list)
+    open_project_requested = Signal(str)
+    clear_recent_projects_requested = Signal()
     tool_mode_changed = Signal(ToolMode)
     session_selected = Signal(object)
 
@@ -64,10 +71,9 @@ class Window(QtWidgets.QMainWindow):
         self._close_request_handler: Callable[[], bool] | None = None
         self._bbox_selection_state = BBoxSelectionState()
         self._selection_history_state = SelectionHistoryState()
-        self._base_window_title = ""
         self._current_project_path = ""
 
-        self.setWindowTitle(self._base_window_title)
+        self.setAcceptDrops(True)
         self.resize(1300, 850)
 
         self._init_sections()
@@ -76,6 +82,7 @@ class Window(QtWidgets.QMainWindow):
         self._build_ui()
         self._build_status_bar()
         self._connect_signals()
+        self.set_current_project_path("")
 
         logger.info("Modular UI window initialized.")
 
@@ -105,12 +112,18 @@ class Window(QtWidgets.QMainWindow):
         file_menu = menu_bar.addMenu("&File")
         file_menu.addAction(self.new_project_action)
         file_menu.addAction(self.open_project_action)
+        self.recent_menu = file_menu.addMenu("Open Recent")
+        self.recent_menu.setEnabled(False)
         file_menu.addAction(self.save_project_action)
         file_menu.addAction(self.save_project_as_action)
         file_menu.addSeparator()
         file_menu.addAction(self.open_videos_action)
+        file_menu.addAction(self.locate_video_action)
         file_menu.addSeparator()
+        file_menu.addAction(self.export_video_action)
         file_menu.addAction(self.right_panel.export_all_action)
+        file_menu.addSeparator()
+        file_menu.addAction(self.exit_action)
 
         edit_menu = menu_bar.addMenu("&Edit")
         edit_menu.addAction(self.preferences_action)
@@ -132,6 +145,8 @@ class Window(QtWidgets.QMainWindow):
                 self.save_project_action,
                 self.save_project_as_action,
                 self.preferences_action,
+                self.export_video_action,
+                self.exit_action,
                 self.right_panel.export_all_action,
                 self.reset_trackers_current_frame_action,
                 self.reset_trackers_all_frames_action,
@@ -141,6 +156,7 @@ class Window(QtWidgets.QMainWindow):
         )
 
         top_bar = QtWidgets.QWidget(self)
+        top_bar.setObjectName("projectBar")
         top_bar_layout = create_vbox_layout(top_bar, margins=(5, 2, 5, 2), spacing=0)
         menu_row = QtWidgets.QHBoxLayout()
         menu_row.setContentsMargins(0, 0, 0, 0)
@@ -195,7 +211,9 @@ class Window(QtWidgets.QMainWindow):
         container = QtWidgets.QWidget(self)
         layout = create_vbox_layout(container, margins=(0, 0, 0, 0), spacing=3)
         layout.addWidget(self.preview_container, 1)
-        layout.addLayout(self.transport_panel)
+        self._transport_widget = QtWidgets.QWidget(container)
+        self._transport_widget.setLayout(self.transport_panel)
+        layout.addWidget(self._transport_widget)
         return container
 
     def _connect_signals(self) -> None:
@@ -204,7 +222,12 @@ class Window(QtWidgets.QMainWindow):
         self.bottom_panel.tab_changed.connect(self._on_tab_changed)
         self.bottom_panel.session_selected.connect(self.session_selected.emit)
         self.open_videos_action.triggered.connect(self._choose_video_files)
-        self.preview_container.open_video_requested.connect(self._choose_video_files)
+        self.preview_container.open_video_requested.connect(self.open_videos_action.trigger)
+        self.preview_container.open_project_requested.connect(self.open_project_action.trigger)
+        self.preview_container.recent_project_requested.connect(self.open_project_requested.emit)
+        self.preview_container.locate_video_button.clicked.connect(self.locate_video_action.trigger)
+        self.export_video_action.triggered.connect(self.right_panel.export_btn.click)
+        self.exit_action.triggered.connect(self.close)
         self.preview_container.viewport_state_changed.connect(self.transport_panel.set_viewport_state)
         # Route menu reset actions through the existing reset buttons to preserve handler connections.
         self._connect_reset_actions()
@@ -216,13 +239,15 @@ class Window(QtWidgets.QMainWindow):
         self.bottom_panel = sections.BottomDataPanelContainer(self)
         self.transport_panel = sections.TransportControlsPanel(self)
 
-        self.right_panel.setMinimumWidth(0)
+        self.right_panel.setMinimumWidth(320)
         self.bottom_panel.setMinimumHeight(0)
 
-        self.info_label = QtWidgets.QLabel("No session loaded")
+        self.info_label = QtWidgets.QLabel("Ready")
         self.info_label.setObjectName("mutedText")
-        self.project_label = QtWidgets.QLabel("Project: none")
+        self.info_label.setMinimumWidth(0)
+        self.project_label = QtWidgets.QLabel()
         self.project_label.setObjectName("mutedText")
+        self.project_label.setTextFormat(Qt.TextFormat.PlainText)
         progress_minimum, progress_maximum = self._splitter_defaults.progress_range
         self.export_progress_bar = create_progress_bar(
             minimum=progress_minimum,
@@ -245,6 +270,9 @@ class Window(QtWidgets.QMainWindow):
         self.open_videos_action.setShortcut("Ctrl+O")
         self.open_videos_action.setStatusTip("Open one or more video files")
 
+        self.locate_video_action = QAction("Locate Missing Video...", self)
+        self.locate_video_action.setEnabled(False)
+
         self.new_project_action = QAction("New Project", self)
         self.new_project_action.setShortcut("Ctrl+N")
         self.new_project_action.setStatusTip("Close current project and start a new one")
@@ -260,6 +288,11 @@ class Window(QtWidgets.QMainWindow):
         self.save_project_as_action = QAction("Save Project As...", self)
         self.save_project_as_action.setShortcut("Ctrl+Shift+S")
         self.save_project_as_action.setStatusTip("Save the current project to a new file")
+
+        self.export_video_action = QAction("Export Video...", self)
+        self.export_video_action.setShortcut("Ctrl+E")
+        self.exit_action = QAction("E&xit", self)
+        self.exit_action.setShortcut("Ctrl+Q")
 
         self.preferences_action = QAction("Settings...", self)
         self.preferences_action.setShortcut("Ctrl+,")
@@ -296,6 +329,7 @@ class Window(QtWidgets.QMainWindow):
 
     def _set_export_controls_enabled(self, enabled: bool) -> None:
         self.right_panel.export_btn.setEnabled(enabled)
+        self.export_video_action.setEnabled(enabled)
         self.right_panel.export_all_btn.setEnabled(enabled)
         self.right_panel.export_all_action.setEnabled(enabled)
 
@@ -318,9 +352,43 @@ class Window(QtWidgets.QMainWindow):
             self,
             "Open Video Files",
             "",
-            "Video Files (*.mp4 *.avi *.mov *.mkv *.wmv *.m4v);;All Files (*)",
+            _VIDEO_FILTER,
         )
         if paths:
+            self.open_videos_requested.emit(paths)
+
+    @staticmethod
+    def _drop_paths(data: QMimeData) -> list[str]:
+        urls = data.urls()
+        if not urls or not all(url.isLocalFile() for url in urls):
+            return []
+        paths = [url.toLocalFile() for url in urls]
+        if len(paths) == 1 and paths[0].lower().endswith(".blurzy"):
+            return paths
+        return paths if all(path.lower().endswith(_VIDEO_EXTENSIONS) for path in paths) else []
+
+    @override
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        """Accept a local project or a group of supported video files, never a mixture."""
+        if self._drop_paths(event.mimeData()):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+    @override
+    def dropEvent(self, event: QDropEvent) -> None:
+        """Route dropped files through the same handlers and safeguards as the File menu."""
+        paths = self._drop_paths(event.mimeData())
+        if not paths or not all(os.path.isfile(path) for path in paths):
+            event.ignore()
+            self.set_status_text("Drop local video files or one .blurzy project.")
+            return
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+        if paths[0].lower().endswith(".blurzy"):
+            self.open_project_requested.emit(paths[0])
+        else:
             self.open_videos_requested.emit(paths)
 
     @Slot(int)
@@ -392,7 +460,7 @@ class Window(QtWidgets.QMainWindow):
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
         """
-        Handle window close and any pending-export confirmation.
+        Handle window close, pending exports and unsaved projects.
 
         Args:
             event: Close event to accept unless the registered handler rejects it.
@@ -401,6 +469,98 @@ class Window(QtWidgets.QMainWindow):
             event.ignore()
             return
         super().closeEvent(event)
+
+    def confirm_save_changes(self) -> QtWidgets.QMessageBox.StandardButton:
+        """Ask whether to save before replacing the workspace; Escape cancels."""
+        buttons = QtWidgets.QMessageBox.StandardButton
+        name = os.path.basename(self._current_project_path) or "Untitled project"
+        return QtWidgets.QMessageBox.question(
+            self,
+            "Unsaved Changes",
+            f'Save changes to "{name}"?\n\nIf you discard your changes, they will be lost.',
+            buttons.Save | buttons.Discard | buttons.Cancel,
+            buttons.Save,
+        )
+
+    def set_recent_projects(self, paths: list[str]) -> None:
+        """Refresh the welcome card and File menu from the same project history.
+
+        Args:
+            paths: Absolute paths ordered by most recent successful open or save.
+        """
+        self.preview_container.set_recent_projects(paths)
+        self.recent_menu.clear()
+        self.recent_menu.setEnabled(bool(paths))
+        if not paths:
+            return
+        for path in paths:
+            label = self.fontMetrics().elidedText(path, Qt.TextElideMode.ElideMiddle, 480)
+            action = self.recent_menu.addAction(label.replace("&", "&&"))
+            action.setStatusTip(path)
+            action.triggered.connect(lambda checked=False, p=path: self.open_project_requested.emit(p))
+        self.recent_menu.addSeparator()
+        self.recent_menu.addAction("Clear Recent Projects").triggered.connect(self.clear_recent_projects_requested.emit)
+
+    def set_editor_visible(self, visible: bool) -> None:
+        """Show video controls only for open sessions and mirror their menu state."""
+        self.right_panel.setVisible(visible)
+        self.bottom_panel.setVisible(visible)
+        self._transport_widget.setVisible(visible)
+        self.export_video_action.setEnabled(visible and self.right_panel.export_btn.isEnabled())
+        self.right_panel.export_all_action.setEnabled(visible and self.right_panel.export_all_btn.isEnabled())
+        for action in (
+            self.reset_detections_current_frame_action, self.reset_detections_all_frames_action,
+            self.reset_trackers_current_frame_action, self.reset_trackers_all_frames_action,
+        ):
+            action.setEnabled(visible)
+
+    def set_missing_video_count(self, count: int) -> None:
+        """Keep media recovery available until all skipped videos have been reconnected."""
+        self.locate_video_action.setEnabled(count > 0)
+        self.preview_container.set_missing_video_count(count)
+
+    def choose_missing_video(self, paths: list[str], directory: str) -> tuple[str, str]:
+        """Ask for the original footage, never guessing from a matching filename.
+
+        Args:
+            paths: Nonempty list of unavailable videos in the project.
+            directory: Initial folder for finding the replacement video.
+
+        Returns:
+            Saved and replacement paths, with an empty replacement on cancellation.
+        """
+        original = paths[0]
+        if len(paths) > 1:
+            original, accepted = QtWidgets.QInputDialog.getItem(
+                self, "Locate Missing Video", "Which video do you want to reconnect?", paths, 0, False
+            )
+            if not accepted:
+                return "", ""
+        replacement, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, f"Locate original footage for {os.path.basename(original)}", directory, _VIDEO_FILTER
+        )
+        return original, replacement
+
+    def reset_project_view(self) -> None:
+        """Remove the previous project's pixels, selections, undo history and playback state."""
+        self._selection_history_state = SelectionHistoryState()
+        with QSignalBlocker(self.bottom_panel.data_tab):
+            self.bottom_panel.data_tab.setCurrentIndex(int(VideoDataLayerGroup.DETECTION))
+        self.preview_container.set_tracker_actions_enabled(False)
+        self.reset_session_view()
+
+    def reset_session_view(self) -> None:
+        """Clear the canvas and frame controls without losing per-session edit history."""
+        self._bbox_selection_state.clear()
+        self.preview_container.set_message()
+        self.bottom_panel.set_data_boxes_for_tab([], VideoDataLayerGroup.DETECTION)
+        self.bottom_panel.set_data_boxes_for_tab([], VideoDataLayerGroup.TRACKING)
+        self.bottom_panel.mask_summary.clear()
+        with QSignalBlocker(self.transport_panel.seek_slider):
+            self.transport_panel.set_seek_range(0)
+        self.transport_panel.set_rotation_degrees(0)
+        self.transport_panel.set_frame_label_text("")
+        self.set_tracking_config_warning_visible(False)
 
     def confirm_incomplete_detections(self, processed: int, total: int) -> bool:
         """Ask whether to track with incomplete detection coverage.
@@ -453,6 +613,7 @@ class Window(QtWidgets.QMainWindow):
             enabled: Whether the export button should be enabled.
         """
         self.right_panel.export_btn.setEnabled(enabled)
+        self.export_video_action.setEnabled(enabled)
 
     def set_export_busy(self, is_busy: bool, status_text: str | None = None) -> None:
         """
@@ -657,15 +818,16 @@ class Window(QtWidgets.QMainWindow):
             project_path: Project file path, or an empty string when no project is active.
         """
         self._current_project_path = project_path
-        if project_path:
-            project_name = os.path.basename(project_path)
-            self.project_label.setText(f"Project: {project_name}")
-            self.project_label.setToolTip(project_path)
-            self.setWindowTitle(f"{self._base_window_title} — {project_name}")
-            return
-        self.project_label.setText("Project: none")
-        self.project_label.setToolTip("")
-        self.setWindowTitle(self._base_window_title)
+        self.set_project_modified(False)
+
+    def set_project_modified(self, modified: bool) -> None:
+        """Reflect unsaved changes in both the native title and the in-app project label."""
+        name = os.path.basename(self._current_project_path) or "Untitled project"
+        label = self.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, 320)
+        self.project_label.setText(f"{label}  ·  Unsaved" if modified else label)
+        self.project_label.setToolTip(self._current_project_path)
+        self.setWindowTitle(f"{name}[*]" if self._current_project_path or modified else APP_NAME)
+        self.setWindowModified(modified)
 
     def show_info(self, title: str, msg: str) -> None:
         """

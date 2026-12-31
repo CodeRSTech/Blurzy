@@ -38,5 +38,5 @@ def seed_layer_frame_from_layer(
         copied = [
             box.clone() for box in raw_boxes if new_passes_filter(target, box, session.state.settings)
         ]
-        session.data.overwrite_layer_at_index_with_boxes(target, frame_index, copied)
+        session.data.initialize_review_frame(target, frame_index, copied)
         logger.trace("Seeded {} boxes into Layer {} frame {}", len(copied), target, frame_index)

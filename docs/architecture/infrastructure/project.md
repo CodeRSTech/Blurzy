@@ -18,8 +18,8 @@ Arrows are data flow, top to bottom. The dashed arrow is the failure path.
 | Step | Owner | Notes |
 | --- | --- | --- |
 | Capture | `ProjectService` | One entry per session with an initialized state: video path, playhead, annotation counter, settings, layers |
-| Layer payload | [`SessionDataStore`](session.md#annotation-layers-sessiondatastore) | Plain dicts for A-D; empty frames omitted |
-| Write | `ProjectStore.save` | Creates the parent folder, then `json.dump(asdict(project), indent=2)`, UTF-8 |
+| Layer payload | [`SessionDataStore`](session.md#annotation-layers-sessiondatastore) | Plain dicts for A-D, including initialized empty frames |
+| Write | `ProjectStore.save` | Writes UTF-8 JSON beside the destination, flushes, syncs and closes it before `os.replace` |
 | Validate | `ProjectStore.load` | Root must be an object; `format_version` must equal `"1.0"` |
 | Restore | `ProjectService` | Closes all sessions first, then restores each entry and picks the active session |
 
@@ -30,7 +30,7 @@ store accepts any path and writes JSON regardless.
 
 `ProjectStore` checks only the document shell: version string, that
 `directories` is an object, that `sessions` is a list of objects, a non-empty
-string `video_path`, and that `settings` and `layers` are objects. Missing
+unique `video_path` string per session, and that `settings` and `layers` are objects. Missing
 optional fields get defaults. It raises `ProjectFormatException` for these
 shape problems and lets `OSError`, `json.JSONDecodeError`, and
 integer-conversion errors propagate.
@@ -40,8 +40,8 @@ integer-conversion errors propagate.
     Box content inside `layers` and the keys of `settings` are **not** checked
     here. A malformed box fails later in `load_project_payload`, which has
     already cleared the session's layers; `ProjectService` then discards that
-    session and reports its path as skipped. Writing is also not atomic: a
-    failure while saving can leave a truncated file.
+    live session but retains the saved entry and reports its path as skipped.
+    Saving again preserves the entry; relinking cannot repair malformed boxes.
 
 ## Failure behaviour on load
 

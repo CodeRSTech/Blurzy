@@ -140,16 +140,18 @@ class SessionManager:
         """
         self._session_svc = session_service
 
-    def create_session_from_video_path(self, path: str):
+    def create_session_from_video_path(self, path: str) -> bool:
         """
         Create and register a session for a video file.
 
         Args:
             path: Filesystem path of the video to open.
 
-        Note:
-            Duplicate paths are rejected; video-open and stream errors are logged
-            and skipped without creating a session.
+        Returns:
+            `True` if registered, `False` if the reader could not open a video stream.
+
+        Raises:
+            SessionAlreadyExistsException: If this path is already open.
         """
         logger.info("Creating new session for video: {}", path)
 
@@ -162,13 +164,12 @@ class SessionManager:
             self._session_initializer.initialize(session)
             self._sessions[new_s_id] = session
             logger.debug("Created session: id={}", path)
+            return True
         except ZeroStreamsInVideoException:
-            # [NOTE] Whilst catching the exception here will work,
-            # re-raising it might not allow other videos to load properly
-            # likely caused by whatever that's calling THIS method.
             logger.error("Zero streams were found while opening video from path: '{}'. Skipping...", path)
         except (VideoFileOpenException, VideoStreamStateException) as exc:
             logger.warning("Failed to create session for video: {}; skipped creating session. {}", path, exc)
+        return False
 
     def get_session_by_id(self, s_id: SessionId) -> Session:
         """

@@ -56,6 +56,18 @@ The editable installation provides the `blurzy` GUI command. Runtime
 dependencies are maintained in `pyproject.toml`; `requirements.txt` delegates
 to that metadata.
 
+## Open your first video
+
+Choose **Open Videos** (`Ctrl+O`) or drag one or more local videos into the
+window. To continue earlier work, choose **Open Project** (`Ctrl+Shift+O`)
+or drop a single `.blurzy` file. Open JSON projects through the file dialog;
+annotation JSON belongs in **Import / Export** instead.
+
+<figure markdown="span">
+  ![Welcome card with Open Videos and Open Project buttons and their keyboard shortcuts](assets/screenshots/welcome.webp)
+  <figcaption>The editing controls appear once you open a video.</figcaption>
+</figure>
+
 Open **Edit → Settings...** to change persistent app preferences and defaults
 for newly opened videos. The settings form scrolls on shorter displays, while
 the dialog stays within the available screen area.
@@ -65,6 +77,8 @@ The sidebar groups Detection, Tracking, Preview, Render, and optional Privacy
 Features into collapsible sections. Preview annotations use canvas-scaled
 outlines and readable captions; table colors are swatches with exact values in
 tooltips. Hover an annotation toolbar icon to see its action.
+
+## Review and export
 
 ???+ example "Typical workflow"
 
@@ -78,19 +92,29 @@ tooltips. Hover an annotation toolbar icon to see its action.
        exported-video blur.
     6. Save the project when you want to preserve session state. Import or export
        detection/tracking layers as JSON or CSV when exchanging annotations.
-    7. Export the processed video and review the result.
+    7. Choose **File → Export Video** (`Ctrl+E`) and review the result.
 
 If stored detection results cover only part of the video, **Start Tracking**
 warns before replacing existing tracking output. **Okay** cancels by default;
 **Proceed Anyway** explicitly accepts potentially missing subjects. Tracking
 cannot start while detection is running. Stored empty detection results count
 as processed frames; imported/older data is not proof a full detection run
-completed.
+completed. Use JSON rather than CSV when exchanging layers with empty frames:
+JSON keeps an explicit `[]`, while CSV has one row per box. If the chosen
+source has no boxes at all, tracking stops before replacing existing tracks.
 
 The **Detected objects** tab shows reviewed detections (B), while **Tracking
 results** shows reviewed tracks (D). In the Tracking tab, the next/previous
 occurrence deletion actions remove the selected tracks strictly after/before
 the current frame, leaving that frame and original C output intact.
+
+<figure markdown="span">
+  [![Zoomed editor showing two synthetic targets, one selected track and the matching Tracking results row](assets/screenshots/crossing-tracks.webp)](assets/screenshots/crossing-tracks.webp)
+  <figcaption>Two crossing targets from Blurzy-synthgen, tracked with Hungarian IoU. Here the table shows two tracks, but the status reads “Export blur: Off”.</figcaption>
+</figure>
+
+In crowded scenes, select a box to give its caption priority. Other captions
+may move, shorten to an ID or disappear. The table still lists the boxes.
 
 !!! warning "Preview masks follow tracking output, not the selected tab"
 
@@ -98,7 +122,10 @@ the current frame, leaving that frame and original C output intact.
     otherwise use C for the video as a whole. They do not blur B just because
     Detected objects is active, and an empty D frame does not fall back to C
     for that frame. Outlines on the active tab can therefore differ from the
-    regions being blurred. Review Tracking results before export.
+    regions being blurred. Check the mask count below the tables and turn on
+    **Render → Enable Blur** before exporting. To see the effect in the editor,
+    also turn on **Preview → Blur Preview**. The count is input boxes, not
+    unique people or separate blurred regions.
 
 ???+ info
 
@@ -112,3 +139,23 @@ stitch compatible tracklets in both temporal directions and apply Gaussian
 Smoothed Interpolation (GSI) across accepted gaps. Privacy Shield (Paranoid Mode)
 adds conservative track-box sizing and temporal padding; it supplements, but
 does not replace, review of the final result.
+
+## Save and reopen a project
+
+Use **Save Project** (`Ctrl+S`) to keep the open videos' paths, playheads,
+settings and annotations together. **Save Project As** (`Ctrl+Shift+S`) creates
+a separate project. Adding a video, editing boxes or changing processing
+settings marks the project **Unsaved**. Seeking alone does not. New, Open and
+Exit offer **Save**, **Discard** or **Cancel** when there are unsaved changes.
+
+The welcome card shows the last three projects. **File → Open Recent** lists
+up to five. **Clear Recent Projects** removes these shortcuts, not the files.
+
+!!! tip "If a video has moved"
+
+    Projects reference video files; they do not contain footage. A partial load
+    keeps unavailable sessions and their saved annotations, even if you save
+    again. Choose **File → Locate Missing Video**, select the missing entry if
+    prompted, and point to the original footage. Blurzy checks that the saved
+    frames fit, **not** that the content matches. Check the alignment, then
+    save to keep the new path.

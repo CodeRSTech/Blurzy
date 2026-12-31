@@ -40,7 +40,7 @@ The service logs the request, rejects an empty session id
 2. accepts only **A or B** as source (`UnsupportedLayerException` for C/D);
 3. for B, **seeds missing B frames from A** with filtered clones; existing B
    frames are never replaced;
-4. rejects an empty source (`EmptyLayerException`);
+4. rejects a source containing no boxes, even if it has frame keys (`EmptyLayerException`);
 5. **clears C and D**;
 6. builds the worker from the source layer, session state, and strategy; the
    adapter starts it immediately (`start=True`).
@@ -68,7 +68,7 @@ processor to:
   tracker-confidence filter, **keeping manual D boxes**.
 
 D can therefore differ from C on purpose. After syncing, the handler selects
-the tracking tab and re-renders the frame. A worker failure arrives through
+the tracking tab and redraws only for the active session. A worker failure arrives through
 `error_occurred`, handled by the handler's `_on_tracking_failed`.
 
 ## Editing D afterwards

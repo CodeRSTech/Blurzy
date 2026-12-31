@@ -12,6 +12,7 @@ Context: Implements use cases by coordinating domain and infrastructure operatio
 from __future__ import annotations
 
 import os
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,7 @@ from app.domain.export import ProcessingSettings
 from app.domain.project import ProjectDirectories, ProjectDocument, ProjectSessionDocument
 from app.domain.session import SessionId
 from app.infrastructure.project import ProjectStore
+from app.shared.exceptions import VideoFileOpenException
 from app.shared.logging_cfg import get_logger
 
 if TYPE_CHECKING:
@@ -65,6 +67,36 @@ class ProjectService:
         self._store = ProjectStore()
         self._current_project_path = ""
         self._directories = ProjectDirectories()
+        self._saved_sessions: dict[SessionId, tuple[int, ProcessingSettings]] = {}
+        self._skipped_sessions: dict[str, ProjectSessionDocument] = {}
+
+    @property
+    def missing_project_videos(self) -> list[str]:
+        """Return unavailable video paths in project order, including failed restores."""
+        return list(self._skipped_sessions)
+
+    def _session_versions(self) -> dict[SessionId, tuple[int, ProcessingSettings]]:
+        return {
+            session.s_id: (session.data.revision, deepcopy(session.state.settings))
+            for session in self._app.sm.all_sessions
+            if session.state is not None
+        }
+
+    @property
+    def has_unsaved_changes(self) -> bool:
+        """Check session membership, processing settings and layer writes since save or load.
+
+        Playback, selection and last-used directories alone do not require a
+        save prompt. Comparing write generations avoids walking all annotations.
+        """
+        count = 0
+        for session in self._app.sm.all_sessions:
+            if session.state is None:
+                continue
+            count += 1
+            if self._saved_sessions.get(session.s_id) != (session.data.revision, session.state.settings):
+                return True
+        return count != len(self._saved_sessions)
 
     @property
     def current_project_path(self) -> str:
@@ -120,21 +152,30 @@ class ProjectService:
         self._app.sm.close_all()
         self._current_project_path = ""
         self._directories = ProjectDirectories()
+        self._saved_sessions.clear()
+        self._skipped_sessions.clear()
 
     def save_project(self, file_path: str) -> ProjectDocument:
         """
-        Capture current sessions and persist them to a project file.
+        Persist current sessions and retain entries skipped during the last load.
+
+        Only a successful write advances the saved project path and generations.
 
         Args:
             file_path: Destination path for the serialized project document.
 
         Returns:
             The in-memory document that was written.
+
+        Raises:
+            ValueError: If an open video would shadow a retained project entry.
         """
         logger.debug("Saving project to {}", file_path)
+        versions = self._session_versions()
         project = self._capture_project_document()
         self._store.save(file_path, project)
         self._current_project_path = file_path
+        self._saved_sessions = versions
         return project
 
     def load_project(self, file_path: str) -> ProjectLoadReport:
@@ -152,7 +193,37 @@ class ProjectService:
         report = self._restore_project_document(project)
         self._current_project_path = file_path
         self._directories = ProjectDirectories(**asdict(project.directories))
+        skipped = set(report.skipped_session_paths)
+        self._skipped_sessions = {entry.video_path: entry for entry in project.sessions if entry.video_path in skipped}
+        self._saved_sessions = self._session_versions()
         return report
+
+    def relink_project_video(self, original_path: str, video_path: str) -> None:
+        """Recover a skipped session without replacing other sessions or writing the project.
+
+        Args:
+            original_path: Path of a skipped entry in the open project.
+            video_path: Explicitly selected replacement. The file must contain
+                the saved frame indices; the user must verify footage identity.
+
+        Raises:
+            ValueError: If no such entry exists, the path is in use or the video is too short.
+            VideoFileOpenException: If the selected video cannot be opened.
+
+        The original document stays available on failure. A successful relink
+        adds a live session and requires a save to persist the new path.
+        """
+        entry = self._skipped_sessions.get(original_path)
+        if entry is None:
+            raise ValueError("This video is not missing from the current project.")
+        other_paths = [session.s_id.path for session in self._app.sm.all_sessions]
+        other_paths.extend(path for path in self._skipped_sessions if path != original_path)
+        if any(os.path.normcase(path) == os.path.normcase(video_path) for path in other_paths):
+            raise ValueError("That video already belongs to another session in this project.")
+        self._restore_session(entry, video_path, check_length=True)
+        self._app.active_session_id = SessionId(video_path)
+        del self._skipped_sessions[original_path]
+        logger.info("Relinked project video '{}' to '{}'", original_path, video_path)
 
     def _capture_project_document(self) -> ProjectDocument:
         sessions: list[ProjectSessionDocument] = []
@@ -160,6 +231,8 @@ class ProjectService:
             state = session.state
             if state is None:
                 continue
+            if session.s_id.path in self._skipped_sessions:
+                raise ValueError(f"Cannot overwrite saved data for an unrecovered video: {session.s_id.path}")
             sessions.append(
                 ProjectSessionDocument(
                     video_path=session.s_id.path,
@@ -170,6 +243,7 @@ class ProjectService:
                 )
             )
 
+        sessions.extend(self._skipped_sessions.values())
         active_session = self._app.active_session_id
         return ProjectDocument(
             active_session_path=active_session.path if active_session else "",
@@ -182,6 +256,26 @@ class ProjectService:
             sessions=sessions,
         )
 
+    def _restore_session(self, entry: ProjectSessionDocument, video_path: str, *, check_length: bool = False) -> None:
+        if not self._app.open_video_from_path(video_path):
+            raise VideoFileOpenException(video_path, "No readable video stream.")
+        s_id = SessionId(video_path)
+        try:
+            session = self._app.get_session_by_id(s_id)
+            if check_length:
+                frame_count = session.state.metadata.frame_count
+                if entry.current_frame_index >= frame_count or any(
+                    int(index) >= frame_count for layer in entry.layers.values() for index in layer
+                ):
+                    raise ValueError("This video is shorter than the saved project data. Choose the original footage.")
+            session.state.settings = self._deserialize_settings(video_path, entry.settings)
+            session.state.playback.current_frame_index = max(0, entry.current_frame_index)
+            session.state.next_annotation_id = max(1, entry.next_annotation_id)
+            session.data.load_project_payload(entry.layers)
+        except Exception:
+            self._app.sm.discard_session(s_id)
+            raise
+
     def _restore_project_document(self, project: ProjectDocument) -> ProjectLoadReport:
         self._app.sm.close_all()
         restored_session_paths: set[str] = set()
@@ -192,17 +286,11 @@ class ProjectService:
                 logger.warning("Skipping missing project video '{}'", entry.video_path)
                 continue
             try:
-                self._app.open_video_from_path(entry.video_path)
-                session = self._app.get_session_by_id(SessionId(entry.video_path))
-                session.state.settings = self._deserialize_settings(entry.video_path, entry.settings)
-                session.state.playback.current_frame_index = max(0, entry.current_frame_index)
-                session.state.next_annotation_id = max(1, entry.next_annotation_id)
-                session.data.load_project_payload(entry.layers)
+                self._restore_session(entry, entry.video_path)
                 restored_session_paths.add(entry.video_path)
             except Exception as exc:
-                self._app.sm.discard_session(SessionId(entry.video_path))
                 skipped_session_paths.append(entry.video_path)
-                logger.warning("Skipping project session '{}' after restore failure: {}", entry.video_path, exc)
+                logger.opt(exception=exc).warning("Skipping failed project session '{}'", entry.video_path)
 
         if project.active_session_path and project.active_session_path in restored_session_paths:
             self._app.active_session_id = SessionId(project.active_session_path)

@@ -16,8 +16,9 @@ _THEMES = {
         "border": "#d9e0e8",
         "text": "#1e293b",
         "muted": "#64748b",
-        "accent": "#e45f44",
-        "accent_hover": "#ce4f36",
+        "accent": "#c3442c",
+        "accent_hover": "#ab3721",
+        "accent_text": "#ffffff",
         "selection": "#dcecff",
         "selection_text": "#17365d",
         "input": "#ffffff",
@@ -31,6 +32,7 @@ _THEMES = {
         "muted": "#9aa7b7",
         "accent": "#ff8065",
         "accent_hover": "#ff957e",
+        "accent_text": "#171a20",
         "selection": "#394c63",
         "selection_text": "#f1f5f9",
         "input": "#1c2027",
@@ -57,9 +59,10 @@ def apply_application_theme(application: QApplication, theme: str) -> None:
             "surface_raised": palette.color(QPalette.ColorRole.Button).name(),
             "border": palette.color(QPalette.ColorRole.Mid).name(),
             "text": palette.color(QPalette.ColorRole.WindowText).name(),
-            "muted": palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text).name(),
-            "accent": "#e45f44",
-            "accent_hover": "#ce4f36",
+            "muted": palette.color(QPalette.ColorRole.WindowText).name(),
+            "accent": "#c3442c",
+            "accent_hover": "#ab3721",
+            "accent_text": "#ffffff",
             "selection": palette.color(QPalette.ColorRole.Highlight).name(),
             "selection_text": palette.color(QPalette.ColorRole.HighlightedText).name(),
             "input": palette.color(QPalette.ColorRole.Base).name(),
@@ -114,14 +117,26 @@ def apply_application_theme(application: QApplication, theme: str) -> None:
         QPushButton#sectionHeader:hover {{
             background: {colors["surface_raised"]};
         }}
+        QWidget#projectHome {{
+            background: {colors["window"]};
+        }}
         QFrame#emptyPreviewCard {{
-            background: transparent;
-            border: 0;
+            background: {colors["surface"]};
+            border: 1px solid {colors["border"]};
+            border-radius: 12px;
+        }}
+        QLabel#welcomeTitle {{
+            font-size: 24px;
+            font-weight: 600;
+        }}
+        QPushButton#recentProject {{
+            text-align: left;
+            padding: 6px 8px;
         }}
         QLabel#mutedText, QLabel#controlLabel {{
             color: {colors["muted"]};
         }}
-        QMenuBar, QStatusBar {{
+        QMenuBar, QStatusBar, QWidget#projectBar {{
             background: {colors["surface"]};
             border: 0;
         }}
@@ -154,14 +169,20 @@ def apply_application_theme(application: QApplication, theme: str) -> None:
             color: {colors["muted"]};
             background: {colors["window"]};
         }}
-        QPushButton[emphasis="primary"] {{
-            color: #ffffff;
+        QPushButton[emphasis="primary"]:enabled {{
+            color: {colors["accent_text"]};
             background: {colors["accent"]};
             border-color: {colors["accent"]};
             font-weight: 600;
         }}
-        QPushButton[emphasis="primary"]:hover {{
+        QPushButton[emphasis="primary"]:enabled:hover {{
             background: {colors["accent_hover"]};
+        }}
+        QPushButton:focus {{
+            border-color: {colors["accent"]};
+        }}
+        QPushButton[emphasis="primary"]:focus {{
+            border-color: {colors["text"]};
         }}
         QPushButton#annotationAction {{
             background: transparent;
@@ -187,13 +208,21 @@ def apply_application_theme(application: QApplication, theme: str) -> None:
             border: 1px solid {colors["border"]};
             selection-background-color: {colors["selection"]};
         }}
-        QTableWidget {{
+        QTableWidget, QListWidget {{
             background: {colors["surface"]};
             alternate-background-color: {colors["surface_raised"]};
             border: 1px solid {colors["border"]};
             border-radius: 6px;
             gridline-color: {colors["border"]};
             selection-background-color: {colors["selection"]};
+        }}
+        QListWidget::item {{
+            padding: 5px 6px;
+        }}
+        QListWidget::item:selected {{
+            background: {colors["selection"]};
+            color: {colors["selection_text"]};
+            border-left: 3px solid {colors["accent"]};
         }}
         QHeaderView::section {{
             color: {colors["muted"]};

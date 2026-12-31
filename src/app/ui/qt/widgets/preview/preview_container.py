@@ -12,10 +12,13 @@ Context: Implements the qt presentation components at this architectural boundar
 # app/ui/qt/preview/preview_container.py
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING, final, override
 
 from PySide6.QtCore import Signal, QPointF, Qt
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QVBoxLayout, QWidget, QStackedLayout, QSizePolicy
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
+)
 
 from app.ui.qt.widgets import AnnotationOverlayWidget, VideoDisplayWidget
 
@@ -30,6 +33,8 @@ if TYPE_CHECKING:
     from app.domain.base.dtypes import BBoxXYXYTuple, ListOfBoxes
 
 logger = get_logger("UI->Preview->Container")
+
+_WELCOME_MESSAGE = "Drop videos or a .blurzy project here to get started."
 
 
 @final
@@ -65,6 +70,8 @@ class PreviewContainer(QWidget):
     bboxes_moved = Signal(list, int, int)
     viewport_state_changed = Signal(float, float, float)
     open_video_requested = Signal()
+    open_project_requested = Signal()
+    recent_project_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -111,37 +118,107 @@ class PreviewContainer(QWidget):
 
     def _build_empty_state(self) -> QWidget:
         overlay = QWidget(self)
+        overlay.setObjectName("projectHome")
+        overlay.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         overlay_layout = QVBoxLayout(overlay)
         overlay_layout.setContentsMargins(8, 8, 8, 8)
-        overlay_layout.addStretch(1)
 
         card = QFrame(overlay)
         card.setObjectName("emptyPreviewCard")
-        card.setFixedWidth(260)
+        card.setFixedWidth(472)
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(12, 8, 12, 8)
-        card_layout.setSpacing(4)
+        card_layout.setContentsMargins(28, 24, 28, 24)
+        card_layout.setSpacing(8)
 
-        title = QLabel("No video loaded")
-        title.setStyleSheet("font-weight: 600;")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._empty_state_message = QLabel("Open a video to begin.")
+        heading = QHBoxLayout()
+        if not self.windowIcon().isNull():
+            icon = QLabel()
+            icon.setPixmap(self.windowIcon().pixmap(36, 36))
+            heading.addWidget(icon)
+        title = QLabel("Blurzy")
+        title.setObjectName("welcomeTitle")
+        heading.addWidget(title)
+        heading.addStretch()
+        card_layout.addLayout(heading)
+        self._empty_state_message = QLabel(_WELCOME_MESSAGE)
         self._empty_state_message.setObjectName("mutedText")
         self._empty_state_message.setWordWrap(True)
-        self._empty_state_message.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        open_button = QPushButton("Open Video")
-        open_button.setProperty("emphasis", "primary")
-        open_button.setMaximumWidth(144)
-        open_button.clicked.connect(self.open_video_requested.emit)
-        card_layout.addWidget(title)
         card_layout.addWidget(self._empty_state_message)
-        card_layout.addWidget(open_button, 0, Qt.AlignmentFlag.AlignHCenter)
-        overlay_layout.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
-        overlay_layout.addStretch(1)
+        card_layout.addSpacing(8)
+        actions = QHBoxLayout()
+        for text, shortcut, signal, primary in (
+            ("Open Videos", "Ctrl+O", self.open_video_requested, True),
+            ("Open Project", "Ctrl+Shift+O", self.open_project_requested, False),
+        ):
+            column = QVBoxLayout()
+            button = QPushButton(text)
+            button.setMinimumHeight(36)
+            if primary:
+                button.setProperty("emphasis", "primary")
+            button.clicked.connect(signal.emit)
+            hint = QLabel(shortcut)
+            hint.setObjectName("mutedText")
+            column.addWidget(button)
+            column.addWidget(hint, 0, Qt.AlignmentFlag.AlignHCenter)
+            actions.addLayout(column, 1)
+        card_layout.addLayout(actions)
+
+        self.locate_video_button = QPushButton("Locate Missing Video...")
+        self.locate_video_button.hide()
+        card_layout.addWidget(self.locate_video_button)
+        self._recent_section = QWidget(card)
+        recent_layout = QVBoxLayout(self._recent_section)
+        recent_layout.setContentsMargins(0, 10, 0, 0)
+        recent_layout.setSpacing(3)
+        recent_layout.addWidget(QLabel("Recent projects"))
+        self._recent_paths: list[str] = []
+        self._recent_buttons: list[QPushButton] = []
+        for index in range(3):
+            button = QPushButton()
+            button.setObjectName("recentProject")
+            button.clicked.connect(
+                lambda checked=False, row=index: self.recent_project_requested.emit(self._recent_paths[row])
+            )
+            recent_layout.addWidget(button)
+            self._recent_buttons.append(button)
+        self._recent_section.hide()
+        card_layout.addWidget(self._recent_section)
+        overlay_layout.addWidget(card, 0, Qt.AlignmentFlag.AlignCenter)
         return overlay
 
-    # --- Public Facade API for EditorController ---
-    
+    def set_recent_projects(self, paths: list[str]) -> None:
+        """Show the newest project paths on the welcome card, eliding long directories.
+
+        Args:
+            paths: Project files ordered from newest to oldest.
+        """
+        self._recent_paths = paths[:len(self._recent_buttons)]
+        for index, button in enumerate(self._recent_buttons):
+            button.setVisible(index < len(paths))
+            button.setEnabled(index < len(paths))
+            if index < len(paths):
+                path = paths[index]
+                name = os.path.basename(path)
+                text = f"{name}    {os.path.dirname(path)}"
+                display = button.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 390)
+                button.setText(display.replace("&", "&&"))
+                button.setToolTip(path)
+                button.setAccessibleName(f"Open project {path}")
+            else:
+                button.setText("")
+                button.setToolTip("")
+                button.setAccessibleName("")
+        self._recent_section.setVisible(bool(paths))
+
+    def set_missing_video_count(self, count: int) -> None:
+        """Offer recovery instead of a generic welcome when no saved video could open."""
+        self.locate_video_button.setVisible(count > 0)
+        if count:
+            self._empty_state_message.setText(
+                "Project media unavailable. Locate the original footage to restore your annotations."
+            )
+        else:
+            self._empty_state_message.setText(_WELCOME_MESSAGE)
 
     def set_image(self, image: QImage) -> None:
         """
@@ -171,17 +248,19 @@ class PreviewContainer(QWidget):
         """
         self.bbox_layer.set_box_border_width(width)
 
-    def set_message(self, message: str) -> None:
+    def set_message(self, message: str = _WELCOME_MESSAGE) -> None:
         """
         Show an empty-state message and clear the displayed frame.
 
         Args:
             message: Text to show when no frame is displayed; also cancels box editing.
         """
+        self.bbox_layer.cancel_edit()
+        self.set_selected_bbox_keys([])
+        self.bbox_layer.set_annotations([])
         self.video_layer.set_message("")
         self._empty_state_message.setText(message)
-        self.bbox_layer.cancel_edit()
-        self.bbox_layer.set_annotations([])
+        self.reset_viewport()
         self.empty_state_layer.show()
         self._layout.setCurrentWidget(self.empty_state_layer)
 

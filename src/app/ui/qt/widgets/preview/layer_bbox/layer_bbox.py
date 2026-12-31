@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import final, override, TYPE_CHECKING
 
 from PySide6.QtCore import Qt, Signal, QPoint, QRect
-from PySide6.QtGui import QColor, QPainter, QCursor, QPen
+from PySide6.QtGui import QColor, QPainter, QCursor, QPen, QRegion
 from PySide6.QtWidgets import QWidget, QMenu
 
 from app.shared.logging_cfg import get_logger
@@ -622,9 +622,12 @@ class AnnotationOverlayWidget(QWidget):
             elif box_key in self._group_drag_keys:
                 selected_rect = selected_rect.translated(group_drag_delta)
             draw_selected_bbox(painter, selected_rect, border_width)
+        occupied = QRegion()
+        visible_annotations.sort(key=lambda item: item[2].key not in self._selected_bbox_keys)
         for annotation_rect, color, box in visible_annotations:
             draw_bbox_caption(
-                painter, annotation_rect, color, f"{box.id}  {box.label}  {box.confidence_txt}", self.rect()
+                painter, annotation_rect, color, f"{box.id}  {box.label}  {box.confidence_txt}", self.rect(),
+                occupied=occupied, short_caption=box.id,
             )
         if self._state.has_valid_rect:
             draw_active_bbox(painter, self._state.rect, border_width)

@@ -40,15 +40,15 @@ session's `VideoDecodeWorker`; everything above it runs on the GUI thread.
 
 1. **Action.** *File > Open Videos* lets the user pick files. The window emits
    `open_videos_requested(paths)`, which `SessionHandler.on_open_videos` receives.
-2. **Stop playback.** The handler calls `stop_all_playback()` so no session keeps
-   playing while the list changes.
+2. **Stop playback.** `PlaybackHandler.stop_playback()` stops the timer and
+   calls `stop_all_playback()` before the list changes.
 3. **Create sessions.** `Application.open_videos()` asks `SessionService`, which
    asks `SessionManager` to create one session per path. Creating a session
    opens a `VideoReader`, builds the `SessionState` from the video metadata, and
    **starts that session's `VideoDecodeWorker`** (a `QThread`).
 4. **Duplicates and failures.** A path that is already open is skipped and
-   logged. If *no* new session results, `NoNewOpenedSessionsException` is
-   raised. If no session was active before, the first one becomes active.
+   logged. Only registered sessions count as opened. If no session was
+   active before, the first one becomes active.
 5. **Settle the UI.** Back in the handler: saved preference defaults are applied
    to each new session, new sessions are re-parented to the handler for cleanup,
    and `refresh_session_views()` updates the file list, enables the video
@@ -76,15 +76,12 @@ delivered back to the GUI thread as a queued signal.
 
 | Condition | Dialog | Logged as |
 | --- | --- | --- |
-| Nothing new opened (`NoNewOpenedSessionsException`) | information dialog titled "Error!" | info |
+| All duplicates (`NoNewOpenedSessionsException`) | information dialog titled "Videos Already Open" | info |
 | Duplicate session, file cannot be opened, or stream state error | error dialog "Open Video(s) Failed!" | warning |
 | Any other exception | error dialog "Open Video(s) Failed!" | error with traceback |
 
-!!! note "Unreadable files are skipped, not raised"
-    `SessionManager` catches `ZeroStreamsInVideoException`,
-    `VideoFileOpenException`, and `VideoStreamStateException` while creating a
-    session, logs it, and creates no session. The user then sees the "nothing
-    new opened" dialog rather than the specific reason, which is only in the log.
+Unreadable videos produce a warning after partial success, or an error when
+none opened. Defaults apply only to newly registered full paths.
 
 ## Switching sessions
 
@@ -105,20 +102,22 @@ exceptions are logged as warnings, anything else with a traceback.
 
 ## Projects
 
-`ProjectHandler` wires four menu actions. Everything it does with the model is
+`ProjectHandler` handles menu actions, recent projects and project drops. Project I/O is
 **synchronous on the GUI thread**: there is no project worker, progress bar, or
 cancel button.
 
 | Action | Handler behaviour |
 | --- | --- |
-| New Project | `clear_project()` closes all sessions and resets project paths and directories, then empties the file list, disables video widgets, and sets status "Started a new project." There is **no confirmation prompt**. |
+| New Project | Closes sessions, clears retained entries, history of edits, selection and preview pixels, then shows the welcome card. |
 | Open Project | File dialog (`*.blurzy` or `*.json`); empty path means the user cancelled. |
 | Save | Saves to the current path, or falls through to Save As if no path is set. |
 | Save As | File dialog for `*.blurzy`; adds the extension if the user omitted it. |
 
 The dialogs start in the project's directory, or the last project directory in
 the application preferences. After a successful open or save the handler stores
-the directory back into preferences.
+the directory and up to five recent paths in local preferences. New, Open and
+Locate wait for processing to finish. New, Open and Exit ask about unsaved
+changes; a cancelled or failed save keeps the workspace open.
 
 ### Opening a project
 
@@ -142,8 +141,8 @@ Dashed arrows are failure paths. Solid arrows are the normal path.
       Failed".
     - **Some videos missing or failing to restore:** the project loads with the
       remaining sessions. Skipped paths are listed in a "Project Partially
-      Loaded" warning. The *skipped sessions' saved annotations are not kept*:
-      saving the project afterwards writes only the sessions that are open.
+      Loaded" warning. Skipped entries survive saving. **File → Locate Missing
+      Video** can restore one from the original footage. Save to keep the new path.
 
 Unsupported setting keys in a project file are ignored with a log warning, so a
 project from a newer build can still load.

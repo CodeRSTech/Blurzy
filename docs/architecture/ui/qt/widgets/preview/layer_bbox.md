@@ -21,8 +21,10 @@ interpreted relative to a 480-pixel display height), so the outline remains
 legible as the preview is resized or zoomed. This does not change box geometry
 or rendered-video output.
 Caption text retains the current UI font size during zoom, with long captions
-elided and positioned inside the visible canvas. Selection and edit handles
-are painted above the ordinary annotations.
+elided and positioned inside the visible canvas. Selected boxes get first
+choice of caption position. If a full label cannot fit above, below or inside
+the box without overlapping another label, the renderer tries the ID alone,
+then skips the caption. The outline and table entry remain.
 
 See [Preview widgets](../preview.md) for composition,
 [UI view state](../../../view_state.md) for transient selection/history, and

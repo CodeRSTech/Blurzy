@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, final
 import threading
 from collections import defaultdict
+from contextlib import contextmanager
 
 from PySide6.QtCore import QObject
 
@@ -24,7 +25,7 @@ from app.domain import VideoDataLayer, new_passes_filter
 from app.shared import get_logger
 from app.shared.box_io import box_to_dict, dict_to_box
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from typing import Iterable
     from app.domain.base.dtypes import ListOfBoxes
     from app.domain.export.processing_settings import ProcessingSettings
@@ -83,6 +84,7 @@ class SessionDataStore(QObject):
         super().__init__(parent)
         self._s_id = s_id
         self._lock = threading.RLock()
+        self._revision = 0
 
         # O(1) Memory Layout: Layer -> Frame Index -> List of Boxes
         self._data: dict[VideoDataLayer, dict[int, ListOfBoxes]] = {
@@ -94,6 +96,24 @@ class SessionDataStore(QObject):
 
     def __repr__(self):
         return f"<{self.__class__.__name__} session_id={self._s_id}>"
+
+    @property
+    def revision(self) -> int:
+        """Return the write generation for unsaved-project checks, not an edit count."""
+        with self._lock:
+            return self._revision
+
+    @contextmanager
+    def edit_data(self) -> Iterator[None]:
+        """Lock a layer mutation and invalidate the saved generation.
+
+        Use this for in-place edits to live boxes as well as store writes.
+        Advance before yielding because a failed operation can leave partial
+        changes. Nested writes and no-op replacements can also advance it.
+        """
+        with self.data_lock:
+            self._revision += 1
+            yield
 
     @property
     def data_lock(self) -> threading.RLock:
@@ -213,7 +233,7 @@ class SessionDataStore(QObject):
         The box is stored by reference; later in-place changes affect callers
         sharing that object.
         """
-        with self.data_lock:
+        with self.edit_data():
             self._data[layer][frame_index].append(box)
 
     def add_boxes_to_layer_at_frame_index(
@@ -233,7 +253,7 @@ class SessionDataStore(QObject):
         """
         if not boxes:
             return
-        with self.data_lock:
+        with self.edit_data():
             self._data[layer][frame_index].extend(boxes)
 
     def purge_boxes_in_layer_by_minimum_confidence_at_frame_index(
@@ -252,7 +272,7 @@ class SessionDataStore(QObject):
             The stored list is replaced, but retained box objects are not cloned.
             An absent frame is initialized with an empty list.
         """
-        with self.data_lock:
+        with self.edit_data():
             self._data[layer][frame_index] = [
                 b
                 for b in self._data[layer][frame_index]
@@ -281,7 +301,7 @@ class SessionDataStore(QObject):
         an absent frame initializes an empty entry.
         """
         moved = 0
-        with self.data_lock:
+        with self.edit_data():
             boxes = self._data[layer][frame_index]
             for item in boxes:
                 if item.key not in keys:
@@ -316,7 +336,7 @@ class SessionDataStore(QObject):
         clipping to video bounds. An absent frame is initialized as empty.
         """
         moved = 0
-        with self.data_lock:
+        with self.edit_data():
             boxes = self._data[layer][frame_index]
             for item in boxes:
                 if item.key not in keys or not item.is_manual:
@@ -346,7 +366,7 @@ class SessionDataStore(QObject):
             Each frame list is replaced while retained box objects keep their
             identity. No new frame indices are introduced.
         """
-        with self.data_lock:
+        with self.edit_data():
             for frame_index, boxes in self._data[layer].items():
                 self._data[layer][frame_index] = [
                     b
@@ -385,7 +405,7 @@ class SessionDataStore(QObject):
 
         changed_frames = 0
 
-        with self.data_lock:
+        with self.edit_data():
             # We must iterate over the source layer so we can "bring back" boxes if the threshold is lowered
             for frame_idx, source_layer_boxes in self._data[source_layer_name].items():
                 target_layer_boxes = self._data[target_layer_name][frame_idx]
@@ -436,7 +456,7 @@ class SessionDataStore(QObject):
         entries remain, their lists are replaced, and retained boxes are not
         cloned. This method does not restrict manual preservation to B/D.
         """
-        with self.data_lock:
+        with self.edit_data():
             if not keep_manual:
                 self._data[layer].clear()
             else:
@@ -468,7 +488,7 @@ class SessionDataStore(QObject):
         An existing empty `key` does not fall back to `id`. Frame entries remain
         initialized; retained box objects are not cloned.
         """
-        with self.data_lock:
+        with self.edit_data():
             ids_to_drop = set(box_ids)
             if not ids_to_drop:
                 return
@@ -509,6 +529,7 @@ class SessionDataStore(QObject):
             new_boxes = [b for b in boxes if getattr(b, "key", getattr(b, "id", "")) not in ids_to_drop]
 
             if len(new_boxes) != original_len:
+                self._revision += 1
                 self._data[layer][frame_index] = new_boxes
                 logger.info(
                     "Deleted {} item(s) from session '{}' frame {}",
@@ -534,7 +555,7 @@ class SessionDataStore(QObject):
         source produces an initialized empty target entry. Passing the same
         layer clones that frame in place; cloning errors leave its old list intact.
         """
-        with self.data_lock:
+        with self.edit_data():
             source_boxes = self._data[source_layer].get(index, [])
             # Directly overwrite the target layer at this frame with fast-cloned boxes
             self._data[target_layer][index] = [box.clone() for box in source_boxes]
@@ -593,8 +614,8 @@ class SessionDataStore(QObject):
             boxes_dict: Replacement box lists keyed by frame index.
 
         Note:
-            Empty lists are omitted from storage. Each non-empty list is shallow
-            copied; its box objects are not cloned.
+            Explicit empty lists are processed frames, not missing data.
+            Each list is shallow copied; its box objects are not cloned.
 
         Supply a mapping independent of this layer's live mapping: the layer
         is cleared before input iteration. Failures during iteration/copying
@@ -603,8 +624,23 @@ class SessionDataStore(QObject):
         with self.data_lock:
             self.clear_layer_by_name(layer)
             for frame_index, boxes in boxes_dict.items():
-                if boxes:
-                    self._data[layer][frame_index] = list(boxes)
+                self._data[layer][frame_index] = list(boxes)
+
+    def initialize_review_frame(self, layer: VideoDataLayer, frame_index: int, boxes: ListOfBoxes) -> None:
+        """Materialize a missing review frame during a compatibility read.
+
+        Args:
+            layer: Editable detection or tracking layer.
+            frame_index: Zero-based index being viewed.
+            boxes: Filtered clones from the corresponding machine layer.
+
+        Never overwrite an existing review, including an empty one. Unlike a
+        user edit, this lazy read must not mark a freshly loaded project dirty.
+        """
+        if layer not in (VideoDataLayer.B, VideoDataLayer.D):
+            raise ValueError("Only editable layers support review seeding.")
+        with self.data_lock:
+            self._data[layer].setdefault(frame_index, boxes)
 
     def overwrite_layer_at_index_with_boxes(
             self, layer: VideoDataLayer, frame_index: int, boxes: ListOfBoxes
@@ -620,7 +656,7 @@ class SessionDataStore(QObject):
         Note:
             The supplied list and box objects are stored directly, not cloned.
         """
-        with self.data_lock:
+        with self.edit_data():
             self._data[layer][frame_index] = boxes
 
     def replace_machine_boxes_at_frame_index(
@@ -655,7 +691,7 @@ class SessionDataStore(QObject):
             store.replace_machine_boxes_at_frame_index(VideoDataLayer.B, 0, detections)
             ```
         """
-        with self.data_lock:
+        with self.edit_data():
             self._replace_machine_boxes_unlocked(layer, frame_index, boxes, filter_fn)
 
     def replace_machine_boxes_for_frames(
@@ -700,7 +736,7 @@ class SessionDataStore(QObject):
         if frame_count < 0:
             raise ValueError("frame_count must be non-negative.")
 
-        with self.data_lock:
+        with self.edit_data():
             for frame_index in range(frame_count):
                 self._replace_machine_boxes_unlocked(
                     layer, frame_index, boxes_by_frame.get(frame_index, ()), filter_fn
@@ -745,9 +781,9 @@ class SessionDataStore(QObject):
         Returns:
             Nested mapping of layer name to frame-index strings to serialized box dictionaries.
 
-        All four layer keys are included; empty frames are omitted. Serialization
-        creates new dictionaries and coordinate lists under one lock acquisition.
-        It does not write a file or preserve initialized-empty frame entries.
+        All four layers retain initialized empty frames. In particular, an
+        empty review is not an invitation to seed the frame again on load.
+        Serialization creates new dictionaries and lists under one lock.
         """
         with self.data_lock:
             payload: dict[str, dict[str, list[dict[str, object]]]] = {}
@@ -755,7 +791,6 @@ class SessionDataStore(QObject):
                 payload[layer.value] = {
                     str(frame_index): [box_to_dict(box) for box in boxes]
                     for frame_index, boxes in frames.items()
-                    if boxes
                 }
             return payload
 
@@ -783,7 +818,7 @@ class SessionDataStore(QObject):
         lists create initialized entries, omitted layers remain empty, and box
         objects are reconstructed rather than shared with the payload.
         """
-        with self.data_lock:
+        with self.edit_data():
             for layer in VideoDataLayer:
                 self._data[layer].clear()
 

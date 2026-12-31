@@ -547,13 +547,13 @@ class UnifiedLayerService:
 
         frame_index = session.state.playback.current_frame_index
 
-        boxes = session.data.get_boxes_for_layer_at_frame_index_as_list(layer_name, frame_index)
+        with session.data.edit_data():
+            boxes = session.data.get_boxes_for_layer_at_frame_index_as_list(layer_name, frame_index)
+            item = next((i for i in boxes if i.key == item_key), None)
+            if item is None:
+                raise UnknownFrameItemException(item_key)
 
-        item = next((i for i in boxes if i.key == item_key), None)
-        if item is None:
-            raise UnknownFrameItemException(item_key)
-
-        item.label = label
-        item.bbox_xyxy = bbox_xyxy
+            item.label = label
+            item.bbox_xyxy = bbox_xyxy
 
         logger.info("Updated item {} in session_state {} frame {}", item_key, s_id, frame_index)

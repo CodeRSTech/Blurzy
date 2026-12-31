@@ -227,15 +227,16 @@ indexes are zero-based.
       }
     }
     ```
-    Only non-empty frames are written. On import only `frames` is read;
-    `meta` is not validated, and `format_version` is not checked.
+    Initialized frames are written even when their list is empty. Import
+    requires a `frames` object so a project cannot overwrite a layer by
+    mistake. It does not validate `meta` or check `format_version`.
 
 === "CSV"
     ```text
     frame_index,id,source,label,x1,y1,x2,y2,confidence,color_hex,key
     12,manual-3,manual,person,10,20,110,220,1.0000,#00ff00,manual:manual-3
     ```
-    One row per box. Confidence is written with four decimals, empty when
+    One row per box, so empty frames cannot be represented. Confidence is written with four decimals, empty when
     `None`. Coordinates are read back as integers.
 
 !!! note "Not the project or layer-file schema"

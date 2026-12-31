@@ -82,7 +82,7 @@ def serialize_layer_to_json(
     file_path: str,
 ) -> int:
     """
-    Write `data` as a JSON file.  Returns the number of boxes written.
+    Write initialized frames, including empty results, to a JSON file.
 
     Args:
         layer_name_str: Layer name recorded in the JSON metadata.
@@ -96,8 +96,6 @@ def serialize_layer_to_json(
     total_boxes = 0
 
     for frame_index, boxes in sorted(data.items()):
-        if not boxes:
-            continue
         frames[str(frame_index)] = [box_to_dict(b) for b in boxes]
         total_boxes += len(boxes)
 
@@ -170,6 +168,9 @@ def deserialize_layer_from_json(file_path: str) -> dict[int, ListOfBoxes]:
     """
     Read a JSON file and return `{frame_index: [BBoxViewModel, ...]}`.
 
+    Raises:
+        ValueError: If the document is not a layer export, e.g. a saved project.
+
     Note:
         Unknown `source` values that are not registered in `BoxSource` will
         raise `ValueError`.  The calling service should catch and surface this
@@ -178,7 +179,9 @@ def deserialize_layer_from_json(file_path: str) -> dict[int, ListOfBoxes]:
     with open(file_path, "r", encoding="utf-8") as fh:
         payload = json.load(fh)
 
-    frames_raw: dict[str, list[dict]] = payload.get("frames", {})
+    if not isinstance(payload, dict) or not isinstance(payload.get("frames"), dict):
+        raise ValueError("Expected a layer JSON file with a 'frames' object. Open projects with File > Open Project.")
+    frames_raw: dict[str, list[dict]] = payload["frames"]
     return {int(k): [dict_to_box(d) for d in v] for k, v in frames_raw.items()}
 
 

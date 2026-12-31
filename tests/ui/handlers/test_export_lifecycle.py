@@ -14,6 +14,17 @@ from app.infrastructure.export.export_all_worker import ExportAllWorker
 from app.infrastructure.export.export_worker import ExportCancelled, ExportWorker
 from app.ui.handlers import export_handler as module
 from app.ui.handlers.export_handler import ExportHandler
+from app.ui.uicontroller import UIController
+
+
+def test_cancelled_save_decision_keeps_export_running():
+    owner = MagicMock()
+    owner.export_handler.is_exporting = True
+    owner.window.confirm_export_in_progress_exit.return_value = True
+    owner.project_handler.confirm_save_changes.return_value = False
+
+    assert not UIController.on_close_requested(owner)
+    owner.export_handler.stop_exports.assert_not_called()
 
 
 @pytest.mark.parametrize("adapter_type", [ExportWorkerAdapter, ExportAllWorkerAdapter])

@@ -54,14 +54,15 @@ with patch.object(_qtcore_module, "QObject", _QObjectStub):
 # ---------------------------------------------------------------------------
 # Normal imports (SessionService is imported with the real QObject stub above)
 # ---------------------------------------------------------------------------
-import types
+import types  # noqa: E402
 
-import pytest
+import pytest  # noqa: E402
 
-from app.application.services.session_service import SessionService, _is_settings_type_compatible
-from app.shared.exceptions import (
+from app.application.services.session_service import SessionService, _is_settings_type_compatible  # noqa: E402
+from app.shared.exceptions import (  # noqa: E402
     SessionAlreadyExistsException,
     NoNewOpenedSessionsException,
+    VideoFileOpenException,
 )
 
 
@@ -83,6 +84,7 @@ def _make_app(
 
     # Keep the old assertion surface stable by aliasing app-level mocks to sm-level methods.
     sm.create_session_from_video_path = app.open_video_from_path
+    sm.create_session_from_video_path.return_value = True
     sm.initialize_active_session = app.initialize_active_session
     sm.get_session_by_id = app.get_session_by_id
 
@@ -204,7 +206,7 @@ class TestOpenVideos:
     def test_skips_duplicate_paths(self):
         app = _make_app(active_session_id="some_id")
         app.open_video_from_path.side_effect = [
-            None,
+            True,
             SessionAlreadyExistsException("dup", "/b/video.mp4"),
         ]
         service = _make_service(app)
@@ -212,6 +214,15 @@ class TestOpenVideos:
         result = service.open_videos(["/a/video.mp4", "/b/video.mp4"])
 
         assert result == ["/a/video.mp4"]
+
+    def test_only_successfully_registered_videos_are_reported(self):
+        app = _make_app()
+        app.open_video_from_path.side_effect = [False, True, False]
+        service = _make_service(app)
+        assert service.open_videos(["bad.mp4", "good.mp4"]) == ["good.mp4"]
+        with pytest.raises(VideoFileOpenException, match="bad.mp4"):
+            service.open_videos(["bad.mp4"])
+        app.initialize_active_session.assert_called_once()
 
     def test_raises_when_all_paths_are_duplicates(self):
         app = _make_app(active_session_id="some_id")

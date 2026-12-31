@@ -43,13 +43,7 @@
         padding: clamp(1.5rem, 5vw, 4rem) 0 2rem;
       }
       .brand { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
-      .logo {
-        width: clamp(3.5rem, 7vw, 4.5rem);
-        height: clamp(3.5rem, 7vw, 4.5rem);
-        border: 1px solid rgb(255 255 255 / 12%);
-        border-radius: 1.1rem;
-        box-shadow: 0 0.75rem 2.5rem rgb(0 0 0 / 32%);
-      }
+      .brand img { max-width: 100%; height: auto; }
       h1 { margin: 0; font-size: clamp(2.75rem, 6vw, 4.5rem); line-height: 1; letter-spacing: -.065em; }
       h2 { margin: 0 0 1.25rem; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.2; letter-spacing: -.035em; }
       p { color: var(--muted); }
@@ -76,15 +70,17 @@
       nav a:nth-child(2):hover { border-color: #b80f1d; background: #b80f1d; }
       .intro { margin: 0 0 .85rem; color: #ffcac5; font-size: clamp(1.3rem, 2.3vw, 1.7rem); font-weight: 650; letter-spacing: -.025em; }
       .hero-copy > p:not(.intro) { max-width: 35rem; margin: 0; font-size: 1.08rem; }
+      .preview-link { display: block; min-width: 0; cursor: zoom-in; }
       .preview {
         display: block;
         width: 100%;
         height: auto;
         border: 1px solid #4f3337;
-        border-radius: 3px;
+        border-radius: .75rem;
         background: var(--surface);
         box-shadow: 0 2rem 6rem rgb(0 0 0 / 42%), 0 0 3rem rgb(217 20 36 / 12%);
       }
+      .preview-link:hover .preview { border-color: #9a555c; }
       section { margin-top: 2rem; padding: clamp(1.5rem, 4vw, 2.5rem); border: 1px solid var(--border); border-radius: 1.2rem; background: linear-gradient(135deg, rgb(37 23 25 / 94%), rgb(26 16 18 / 92%)); }
       #features + ul {
         display: grid;
@@ -101,7 +97,7 @@
       footer { margin-top: 2rem; padding: 1.5rem 0; border-top: 1px solid var(--border); color: #b6a1a5; font-size: .9rem; }
       @media (max-width: 760px) {
         main { padding: 1.5rem 1.25rem 1rem; }
-        .hero { grid-template-columns: 1fr; gap: 2rem; padding-top: 2.5rem; }
+        .hero { grid-template-columns: minmax(0, 1fr); gap: 2rem; padding-top: 2.5rem; }
         .hero-copy > p:not(.intro) { max-width: 42rem; }
       }
       @media (max-width: 520px) {
@@ -121,14 +117,15 @@
       <header class="hero">
         <div class="hero-copy">
           <div class="brand">
-            <!-- img class="logo" src="docs/assets/logo.svg" alt="Blurzy Icon">-->
             <img src="docs/assets/wide-logo.svg" alt="Blurzy Logo">
           </div>
           <p class="intro">Detect. Track. Review. Blur.</p>
           <p>A Qt desktop workflow for detecting and tracking subjects in video,
             editing annotations, and exporting video with selected subjects blurred.</p>
         </div>
-        <img class="preview" src="docs/assets/screenshots/blurzy-1.2.0.webp" width="1503" height="946" alt="Blurzy dark-theme editor showing tracked pedestrians with readable colored boxes and blurred regions, a tracking results table, and compact detection, tracking, and render controls.">
+        <a class="preview-link" href="docs/assets/screenshots/street-review.webp" aria-label="View the Blurzy tracking editor at full size">
+          <img class="preview" src="docs/assets/screenshots/street-review.webp" width="1440" height="940" fetchpriority="high" alt="Blurzy reviewing a street scene with blurred pedestrians, colored track outlines, a tracking results table and export blur enabled.">
+        </a>
       </header>
       <nav aria-label="Project links">
         <a href="docs/">Read the documentation</a>
@@ -139,7 +136,7 @@
       <section aria-labelledby="features">
         <h2 id="features">One workflow, from video to export</h2>
         <ul>
-          <li>Review video with playback and frame-level controls.</li>
+          <li>Open recent projects and reconnect moved videos without redoing annotations.</li>
           <li>Detect and track subjects using supported model providers.</li>
           <li>Edit bounding boxes and import or export annotation data.</li>
           <li>Export blurred video while background workers report progress.</li>

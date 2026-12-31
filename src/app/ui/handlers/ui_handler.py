@@ -121,7 +121,7 @@ class UIHandler:
         # 3. FORMAT STATUS TEXT WITH METADATA
         # ====================================================================
         status_text = (
-            f"{metadata.path.split('/')[-1]} | "  # [NOTE] Equivalent to os.path.basename()
+            f"{session.s_id.basename} | "
             f"{width}x{height} | "
             f"{metadata.fps:.2f} fps | "
             f"{playback.current_frame_index + 1}/{metadata.frame_count} frames | "
@@ -239,6 +239,7 @@ class UIHandler:
         render_boxes = session.data.get_boxes_for_layer_at_frame_index_as_list(
             render_layer, session.state.playback.current_frame_index
         )
+        self._window.bottom_panel.set_mask_summary(render_layer, len(render_boxes), settings.blur_enabled)
         if settings.blur_enabled and settings.preview_blur_enabled and render_boxes:
             frame = apply_masked_blur(frame.copy(), render_boxes, settings.blur_strength)
         if settings.show_preview_mask and render_boxes:

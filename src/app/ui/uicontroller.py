@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, final, override
 
-from PySide6.QtCore import Slot, QObject
+from PySide6.QtCore import QObject, QTimer, Slot
 
 from app.infrastructure.detection.model.helpers import get_detection_model_names_as_view_model_by_provider_id
 from app.shared import get_logger
@@ -114,6 +114,11 @@ class UIController(QObject):
 
         # 1. REGISTER CLOSE REQUEST HANDLER
         self.window.set_close_request_handler(self.on_close_requested)
+        # Layer writes can come from workers. Refresh the title at a bounded
+        # rate rather than posting an event for every detected frame.
+        self._project_status_timer = QTimer(self)
+        self._project_status_timer.timeout.connect(self._refresh_project_status)
+        self._project_status_timer.start(500)
 
         # 2. INSTALL KEYBOARD EVENT FILTER FOR ANNOTATION SHORTCUTS
         # [NOTE] Filters keyboard events (arrow keys for nudge, etc.)
@@ -138,6 +143,7 @@ class UIController(QObject):
 
         # 3. PREVIEW CONTAINER AND TOOL MODE
         self.window.tool_mode_changed.connect(self.window.preview_container.set_tool_mode)
+        self.window.bottom_panel.tab_changed.connect(self._refresh_review_tab)
 
     @override
     def __repr__(self) -> str:
@@ -244,44 +250,33 @@ class UIController(QObject):
         self.model_handler.close()
 
     @Slot()
+    def _refresh_review_tab(self) -> None:
+        """Update both annotations and table rows even when playback is paused."""
+        if self.app.active_session_id:
+            self.window.preview_container.cancel_active_edits()
+            self.render_frame_for_session_id(self.app.active_session_id)
+
+    @Slot()
+    def _refresh_project_status(self) -> None:
+        modified = self.app.has_unsaved_changes
+        if self.window.isWindowModified() != modified:
+            self.window.set_project_modified(modified)
+
+    @Slot()
     def on_close_requested(self) -> bool:
-        """
-        Handle main window close request (checks if export in progress).
+        """Confirm pending export cancellation and protect unsaved changes.
 
         Returns:
-            bool: `True` — Allow window to close. `False` — Prevent window from closing (user cancelled).
-
-        Note:
-            Triggered by `MainWindow.closeEvent` → `set_close_request_handler()`.
-
-            Flow:
-
-            `on_close_requested()` `[this slot]`
-              |    ├── Check if export currently in progress
-              |    ├── If no export: allow close
-              |    └── If export: ask user for confirmation
-              |        ├── If user confirms: cancel export (wait), then allow close
-              |        └── If user declines: prevent close
-
-            Safety: Prevents accidental data loss by prompting before closing during export.
+            `False` if either prompt is cancelled or saving fails. Do not stop
+            an export until the user has agreed to leave the workspace.
         """
-        # ====================================================================
-        # 1. CHECK IF EXPORT IN PROGRESS
-        # ====================================================================
-        if not self.export_handler.is_exporting:
-            return True
-
-        # ====================================================================
-        # 2. ASK USER FOR CONFIRMATION IF EXPORT RUNNING
-        # ====================================================================
-        if not self.window.confirm_export_in_progress_exit():
+        if self.export_handler.is_exporting and not self.window.confirm_export_in_progress_exit():
             return False
-
-        # ====================================================================
-        # 3. CANCEL EXPORT AND WAIT FOR COMPLETION
-        # ====================================================================
-        self.window.set_status_text("Cancelling export...")
-        self.export_handler.stop_exports(wait=True)
+        if not self.project_handler.confirm_save_changes():
+            return False
+        if self.export_handler.is_exporting:
+            self.window.set_status_text("Cancelling export...")
+            self.export_handler.stop_exports(wait=True)
         return True
 
     @Slot(int)

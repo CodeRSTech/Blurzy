@@ -4,9 +4,14 @@ Blurzy is an under-development desktop application for detecting and tracking
 subjects in video, reviewing annotations, and exporting video with selected
 subjects blurred.
 
+<figure markdown="span">
+  [![Dark editor with blurred pedestrians, colored track outlines and the Tracking results table](assets/screenshots/street-review.webp)](assets/screenshots/street-review.webp)
+  <figcaption>Reviewing a street scene from MOT17. The status below the tables shows 24 mask boxes from reviewed tracks and confirms that export blur is on. Select the image for the full-size editor.</figcaption>
+</figure>
+
 ## What you can do
 
-- Open video and review it with playback and frame-level controls.
+- Open videos, resume a recent project or [reconnect moved footage](getting-started.md#save-and-reopen-a-project).
 - Run detection with supported model providers and track subjects.
 - Review and edit bounding-box annotations.
 - Import and export annotation data and export blurred video.

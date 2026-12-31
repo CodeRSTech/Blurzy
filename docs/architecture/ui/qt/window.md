@@ -8,7 +8,10 @@ Close handling coordinates the UI shutdown path; session and worker cleanup
 are performed through Application/session lifecycle operations rather than by
 individual child widgets.
 
-The preview offers an Open Video action while no frame is loaded. Application
+The welcome card offers videos, projects, recent files and missing-media
+recovery. The window routes local video drops or a single `.blurzy` file to
+the same handlers as the File menu. The controller checks for modified
+projects every 500 ms; destructive actions check again immediately. Application
 appearance follows the persisted default theme from Settings, which supports
 System, Light, and Dark modes.
 

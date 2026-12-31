@@ -98,7 +98,7 @@ service's job.
 
 | Function | Contract |
 | --- | --- |
-| `serialize_layer_to_json(name, data, path)` | Writes `{meta, frames}`; skips empty frames; returns the box count |
+| `serialize_layer_to_json(name, data, path)` | Writes `{meta, frames}` including initialized empty lists; returns the box count |
 | `serialize_layer_to_csv(name, data, path)` | One row per box under a fixed header; `name` is unused and kept for symmetry |
 | `deserialize_layer_from_json(path)` | Reads only `frames`; returns `{frame_index: [boxes]}` |
 | `deserialize_layer_from_csv(path)` | Same result shape; empty confidence becomes `None` |

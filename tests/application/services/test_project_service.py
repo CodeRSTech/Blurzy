@@ -9,6 +9,8 @@ import types
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
+
 _SRC_ROOT = str(Path(__file__).resolve().parents[3] / "src" / "app")
 
 
@@ -48,11 +50,11 @@ for _module_name in (
     if _module is not None:
         importlib.reload(_module)
 
-from app.application.services.project_service import ProjectService
-from app.domain import VideoDataLayer
-from app.domain.export import ProcessingSettings
-from app.domain.session import SessionId
-from app.infrastructure.session.session_data_store import SessionDataStore
+from app.application.services.project_service import ProjectService  # noqa: E402
+from app.domain import VideoDataLayer  # noqa: E402
+from app.domain.export import ProcessingSettings  # noqa: E402
+from app.domain.session import SessionId  # noqa: E402
+from app.infrastructure.session.session_data_store import SessionDataStore  # noqa: E402
 
 
 @dataclass
@@ -98,14 +100,16 @@ class _FakeApp:
     def active_session_id(self, value):
         self._active_session_id = value
 
-    def open_video_from_path(self, path: str) -> None:
+    def open_video_from_path(self, path: str) -> bool:
         data = SessionDataStore(s_id=SessionId(path))
         state = SimpleNamespace(
             playback=SimpleNamespace(current_frame_index=0),
+            metadata=SimpleNamespace(frame_count=10),
             next_annotation_id=1,
             settings=ProcessingSettings(),
         )
         self.sm.add(_FakeSession(SessionId(path), state, data))
+        return True
 
     def get_session_by_id(self, s_id: SessionId) -> _FakeSession:
         return self.sm._sessions[s_id]
@@ -139,6 +143,128 @@ def _make_session(path: str) -> _FakeSession:
 
 
 class TestProjectService:
+    def test_layer_exchange_preserves_empty_detection_results_and_rejects_project_json(self, tmp_path):
+        from app.application.services.helpers.import_mode import ImportMode
+        from app.application.services.helpers.layer_io import (
+            apply_import_to_layer,
+            deserialize_layer_from_json,
+            serialize_layer_to_json,
+        )
+
+        session = _make_session("video.mp4")
+        boxes = session.data.get_boxes_for_layer_at_frame_index_as_list(VideoDataLayer.B, 7)
+        path = str(tmp_path / "detections.json")
+        assert serialize_layer_to_json("a", {0: boxes, 1: [], 2: []}, path) == 1
+        incoming = deserialize_layer_from_json(path)
+        assert apply_import_to_layer(session.data, VideoDataLayer.A, incoming, ImportMode.OVERWRITE) == 1
+        assert session.data.to_project_payload()["a"]["1"] == []
+        assert session.data.to_project_payload()["a"]["2"] == []
+        ProjectService(_FakeApp([session])).save_project(path)
+        with pytest.raises(ValueError, match="Open Project"):
+            deserialize_layer_from_json(path)
+
+    def test_dirty_state_tracks_inactive_edits_not_navigation_and_survives_failed_save(self, tmp_path, monkeypatch):
+        app = _FakeApp()
+        service = ProjectService(app)
+        assert not service.has_unsaved_changes
+        first = _make_session("one.mp4")
+        second = _make_session("two.mp4")
+        app.sm.add(first)
+        app.sm.add(second)
+        app.active_session_id = first.s_id
+        assert service.has_unsaved_changes
+        path = str(tmp_path / "saved.blurzy")
+        service.save_project(path)
+        first.state.playback.current_frame_index += 1
+        service.update_directories(last_import_directory="somewhere")
+        app.active_session_id = second.s_id
+        assert not service.has_unsaved_changes
+        first.state.settings.blur_enabled = not first.state.settings.blur_enabled
+        assert service.has_unsaved_changes
+        service.save_project(path)
+        assert not service.has_unsaved_changes
+        first.data.delete_boxes_from_layer_by_id_at_frame_index(VideoDataLayer.B, ["box-1"], 7)
+        assert service.has_unsaved_changes
+        monkeypatch.setattr(service._store, "save", MagicMock(side_effect=OSError("disk full")))
+        with pytest.raises(OSError, match="disk full"):
+            service.save_project("different.blurzy")
+        assert service.has_unsaved_changes
+        assert service.current_project_path == path
+        service.clear_project()
+        assert not service.has_unsaved_changes
+
+    def test_layer_write_during_save_does_not_mark_late_changes_saved(self, tmp_path, monkeypatch):
+        session = _make_session("video.mp4")
+        service = ProjectService(_FakeApp([session]))
+        save = service._store.save
+
+        def concurrent_save(path, document):
+            session.data.clear_layer_by_name(VideoDataLayer.B)
+            save(path, document)
+
+        monkeypatch.setattr(service._store, "save", concurrent_save)
+        service.save_project(str(tmp_path / "project.blurzy"))
+        assert service.has_unsaved_changes
+
+    def test_relink_validates_candidate_without_losing_offline_data_or_other_sessions(self, tmp_path):
+        missing = str(tmp_path / "moved.mp4")
+        other = tmp_path / "other.mp4"
+        other.touch()
+        replacement = tmp_path / "replacement.mp4"
+        replacement.touch()
+        offline = _make_session(missing)
+        offline.state.settings.blur_enabled = True
+        offline.data.overwrite_layer_at_index_with_boxes(VideoDataLayer.D, 9, [])
+        app = _FakeApp([offline, _make_session(str(other))])
+        service = ProjectService(app)
+        path = str(tmp_path / "demo.blurzy")
+        service.save_project(path)
+        service.load_project(path)
+        assert not service.has_unsaved_changes
+        with pytest.raises(ValueError, match="another session"):
+            service.relink_project_video(missing, str(other))
+        assert len(app.sm.all_sessions) == 1
+        assert service.missing_project_videos == [missing]
+        saved = service.save_project(path)
+        retained = next(item for item in saved.sessions if item.video_path == missing)
+        assert retained.layers["b"]["7"][0]["key"] == "box-1"
+
+        service.relink_project_video(missing, str(replacement))
+        assert not service.missing_project_videos
+        assert service.has_unsaved_changes
+        service.save_project(path)
+        report = service.load_project(path)
+        assert report.restored_sessions == 2
+        assert not service.has_unsaved_changes
+        assert app.active_session_id.path == str(replacement)
+        live = app.get_session_by_id(app.active_session_id)
+        assert live.state.settings.blur_enabled
+        assert live.state.playback.current_frame_index == 7
+        assert live.data.has_frame_for_layer_at_frame_index(VideoDataLayer.D, 9)
+        assert live.data.get_boxes_for_layer_at_frame_index_as_list(VideoDataLayer.B, 7)[0].key == "box-1"
+
+    def test_failed_relink_keeps_saved_entry_until_new_project(self, tmp_path):
+        missing = str(tmp_path / "missing.mp4")
+        session = _make_session(missing)
+        session.data.overwrite_layer_at_index_with_boxes(VideoDataLayer.A, 10, [])
+        app = _FakeApp([session])
+        service = ProjectService(app)
+        path = str(tmp_path / "demo.blurzy")
+        service.save_project(path)
+        service.load_project(path)
+        with pytest.raises(ValueError, match="shorter"):
+            service.relink_project_video(missing, "too-short.mp4")
+        assert not app.sm.all_sessions
+        assert not service.has_unsaved_changes
+        assert service.missing_project_videos == [missing]
+        original = Path(path).read_bytes()
+        app.open_video_from_path(missing)
+        with pytest.raises(ValueError, match="unrecovered video"):
+            service.save_project(path)
+        assert Path(path).read_bytes() == original
+        service.clear_project()
+        assert not service.save_project(str(tmp_path / "new.blurzy")).sessions
+
     def test_save_and_load_round_trip(self, tmp_path) -> None:
         video_path = tmp_path / "video.mp4"
         video_path.write_text("stub", encoding="utf-8")

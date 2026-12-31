@@ -25,3 +25,5 @@ the exact color value remains available as a tooltip and accessible text.
 Annotation actions use a compact icon toolbar, grouped into editing, frame
 duplication, and deletion. Each button retains a descriptive tooltip and an
 accessible name; directional arrows distinguish previous/next-frame actions.
+The mask summary shows the current frame's mask input count and source when
+populated, plus the export blur switch. Switching tabs redraws even when paused.

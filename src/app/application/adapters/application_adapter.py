@@ -97,14 +97,14 @@ class ApplicationAdapter(UIApplicationInterface):
     #                       SESSION MANAGER DELEGATION METHODS
     # ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    def open_video_from_path(self, path: str) -> None:
+    def open_video_from_path(self, path: str) -> bool:
         """
-        Open a video file and create a new session from `path`.
+        Open a video file and return whether its session was registered.
 
         Args:
             path: Filesystem path of the video to open.
         """
-        self._sm.create_session_from_video_path(path)
+        return self._sm.create_session_from_video_path(path)
 
     def initialize_active_session(self) -> None:
         """

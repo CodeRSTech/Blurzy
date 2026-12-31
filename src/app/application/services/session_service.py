@@ -23,6 +23,7 @@ from app.shared import get_logger
 from app.shared.exceptions import (
     SessionAlreadyExistsException,
     NoNewOpenedSessionsException,
+    VideoFileOpenException,
 )
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -150,7 +151,7 @@ class SessionService(QObject):
 
         **Returns:**
 
-        List of successfully opened paths (excludes duplicates that were already open)
+        List of successfully opened paths, excluding duplicates and unreadable videos.
 
         **Behavior:**
 
@@ -162,25 +163,31 @@ class SessionService(QObject):
         **Error Handling:**
 
         - Raises `NoNewOpenedSessionsException` if all paths are duplicates
+        - Raises `VideoFileOpenException` when none opened and at least one was unreadable
         - Logs info/warning for skipped paths, does not stop processing
         """
         # ====================================================================
         # 1. OPEN EACH VIDEO FROM PROVIDED PATHS
         # ====================================================================
         newly_opened: list[str] = []
+        unreadable: list[str] = []
 
         for path in paths:
             try:
-                self._app_adapter.open_video_from_path(path)
-                newly_opened.append(path)
+                if self._app_adapter.open_video_from_path(path):
+                    newly_opened.append(path)
+                else:
+                    unreadable.append(path)
             except SessionAlreadyExistsException:
                 logger.info("Skipping already-open session '{}'", path)
 
         # ====================================================================
         # 2. VALIDATE AT LEAST ONE SESSION WAS OPENED
         # ====================================================================
-        if len(newly_opened) == 0:
-            raise NoNewOpenedSessionsException(0)
+        if not newly_opened:
+            if unreadable:
+                raise VideoFileOpenException("\n".join(unreadable), "Check the file format and video stream.")
+            raise NoNewOpenedSessionsException(len(list(self._app_adapter.all_s_ids)))
 
         # ====================================================================
         # 3. SET ACTIVE SESSION IF NONE IS ACTIVE

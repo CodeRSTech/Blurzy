@@ -87,7 +87,7 @@ class TransportControlsPanel(QVBoxLayout):
         self.rotate_cw_btn.setToolTip("Rotate CW")
         self.fit_view_btn.setToolTip("Fit preview back to the available viewport")
 
-        self.frame_label = QLabel("Waiting for user to load video(s).")
+        self.frame_label = QLabel()
         self.view_state_label = QLabel("")
         self._refresh_view_state_label()
 
@@ -124,6 +124,7 @@ class TransportControlsPanel(QVBoxLayout):
             self.rotate_ccw_btn,
             self.rotate_cw_btn,
         ):
+            button.setAccessibleName(button.toolTip())
             button.setFlat(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setFixedSize(34, 34)
@@ -248,6 +249,8 @@ class TransportControlsPanel(QVBoxLayout):
             self.rotate_cw_btn,
             self.fit_view_btn,
             self.seek_slider,
+            self.add_mode_btn,
+            self.edit_mode_btn,
         ):
             widget.setEnabled(is_enabled)
 

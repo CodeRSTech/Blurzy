@@ -82,7 +82,7 @@ def test_outline_toggle_preserves_tables_selection_and_render_settings(
         active_tab_index=tab,
         preview_container=preview,
         selected_frame_box_keys=selected_keys,
-        bottom_panel=SimpleNamespace(set_data_boxes_for_tab=populate_table),
+        bottom_panel=SimpleNamespace(set_data_boxes_for_tab=populate_table, set_mask_summary=MagicMock()),
     )
     handler = UIHandler(SimpleNamespace(window=window, app=app))
     logger = MagicMock()
@@ -104,6 +104,7 @@ def test_outline_toggle_preserves_tables_selection_and_render_settings(
         handler._draw_boxes_on_frame_for_session_id(s_id, frame)
 
         populate_table.assert_called_with(boxes, tab)
+        window.bottom_panel.set_mask_summary.assert_called_with(VideoDataLayer.C, len(boxes), blur_enabled)
         app.get_tab_frame_boxes_for_session_id.assert_called_with(s_id, tab)
         session.data.get_boxes_for_layer_at_frame_index_as_list.assert_called_with(VideoDataLayer.C, 7)
         assert table.rowCount() == len(boxes)

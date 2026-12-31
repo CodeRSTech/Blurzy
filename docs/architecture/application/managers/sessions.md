@@ -104,11 +104,9 @@ See the [sequence diagram on the overview](../managers.md#worked-example-opening
 
 ## Limitations and discrepancies
 
-!!! warning "Skipped videos still count as opened"
-    `create_session_from_video_path` swallows the three open errors and returns
-    nothing, and `SessionService.open_videos` records the path as opened
-    anyway. If every video fails there is no `NoNewOpenedSessionsException` and
-    no dialog; the failure appears only in the log.
+`create_session_from_video_path` returns `True` only after registration.
+Handled open failures return `False`. The service reports unreadable files if
+none opened; the handler warns about failed paths after partial success.
 
 !!! warning "Discard and close do not switch decode workers"
     `discard_session` (when the active session is removed) and `close_all`

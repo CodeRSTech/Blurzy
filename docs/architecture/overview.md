@@ -164,7 +164,10 @@ The project service captures session paths, frame positions, settings, layer
 data, and project directories in domain project documents. The infrastructure
 `ProjectStore` serializes and validates the JSON project file. Loading
 reopens the referenced videos and restores session settings and annotation
-layers; unavailable or invalid sessions are reported as skipped.
+layers; unavailable or invalid sessions are reported as skipped and retained
+on save. **Locate Missing Video** reconnects a saved session to footage the
+user selects. [Session and project handlers](ui/handlers/session-and-projects.md)
+coordinate prompts and recovery.
 
 Layer interchange is separate from project persistence: detection and tracking
 import/export services read or write the selected layer as JSON or CSV, while a

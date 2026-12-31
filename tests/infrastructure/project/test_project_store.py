@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from app.domain.project import ProjectDirectories, ProjectDocument, ProjectSessionDocument
@@ -8,6 +10,29 @@ from app.shared.exceptions import ProjectFormatException
 
 
 class TestProjectStore:
+    @pytest.mark.parametrize("failure", ["encoding", "replace"])
+    def test_failed_save_preserves_destination_and_cleans_up(self, tmp_path, monkeypatch, failure):
+        project_path = tmp_path / "demo.blurzy"
+        project_path.write_bytes(b"last good contents")
+        document = ProjectDocument()
+        if failure == "encoding":
+            document.sessions.append(ProjectSessionDocument("video.mp4", 0, 1, {"bad": object()}, {}))
+        else:
+            def fail_replace(source, destination):
+                raise PermissionError("busy")
+
+            monkeypatch.setattr(os, "replace", fail_replace)
+        with pytest.raises(TypeError if failure == "encoding" else PermissionError):
+            ProjectStore().save(str(project_path), document)
+        assert project_path.read_bytes() == b"last good contents"
+        assert list(tmp_path.iterdir()) == [project_path]
+
+    def test_duplicate_session_is_rejected_before_restore(self, tmp_path):
+        path = tmp_path / "duplicate.blurzy"
+        path.write_text('{"format_version":"1.0","sessions":[{"video_path":"a.mp4"},{"video_path":"a.mp4"}]}')
+        with pytest.raises(ProjectFormatException, match="duplicate"):
+            ProjectStore().load(str(path))
+
     def test_save_and_load_round_trip(self, tmp_path) -> None:
         store = ProjectStore()
         project_path = tmp_path / "sample.blurzy"

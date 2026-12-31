@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from dataclasses import asdict
 
 from app.domain.project import ProjectDirectories, ProjectDocument, ProjectSessionDocument
@@ -32,7 +33,10 @@ class ProjectStore:
 
     def save(self, file_path: str, project: ProjectDocument) -> None:
         """
-        Serialize a project document to the specified path.
+        Replace a project only after its JSON has been written successfully.
+
+        The temporary file lives beside the destination so replacement stays on
+        one filesystem. A failed write or replacement leaves the old file intact.
 
         Args:
             file_path: Destination JSON file; its parent directory is created
@@ -46,11 +50,16 @@ class ProjectStore:
                 unsupported type.
             ValueError: If serialization encounters a circular reference.
         """
-        parent = os.path.dirname(file_path)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        with open(file_path, "w", encoding="utf-8") as fh:
+        parent = os.path.dirname(os.path.abspath(file_path))
+        os.makedirs(parent, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=parent, prefix=".blurzy-", delete_on_close=False
+        ) as fh:
             json.dump(asdict(project), fh, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+            fh.close()
+            os.replace(fh.name, file_path)
 
     def load(self, file_path: str) -> ProjectDocument:
         """
@@ -94,6 +103,7 @@ class ProjectStore:
             raise ProjectFormatException("'sessions' must be a list.")
 
         sessions: list[ProjectSessionDocument] = []
+        seen_paths: set[str] = set()
         for entry in sessions_raw:
             if not isinstance(entry, dict):
                 raise ProjectFormatException("each session entry must be an object.")
@@ -102,6 +112,9 @@ class ProjectStore:
             layers = entry.get("layers", {})
             if not isinstance(video_path, str) or not video_path.strip():
                 raise ProjectFormatException("session 'video_path' must be a non-empty string.")
+            if video_path in seen_paths:
+                raise ProjectFormatException(f"duplicate video path '{video_path}'.")
+            seen_paths.add(video_path)
             if not isinstance(settings, dict):
                 raise ProjectFormatException(f"session '{video_path}' has invalid 'settings'.")
             if not isinstance(layers, dict):

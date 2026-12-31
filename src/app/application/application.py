@@ -159,6 +159,11 @@ class Application(QObject):
         return self.project_svc.current_project_path
 
     @property
+    def has_unsaved_changes(self) -> bool:
+        """Return whether closing the project would discard session changes."""
+        return self.project_svc.has_unsaved_changes
+
+    @property
     def project_directories(self) -> ProjectDirectories:
         """
         Retrieve the directories associated with the current project.
@@ -210,6 +215,20 @@ class Application(QObject):
         """
         return self.project_svc.load_project(file_path)
 
+    @property
+    def missing_project_videos(self) -> list[str]:
+        """Return saved video paths still awaiting restoration."""
+        return self.project_svc.missing_project_videos
+
+    def relink_project_video(self, original_path: str, video_path: str) -> None:
+        """Restore the unavailable session on the chosen video and activate it.
+
+        Args:
+            original_path: Unavailable path stored in the current project.
+            video_path: User-selected location of the same footage.
+        """
+        self.project_svc.relink_project_video(original_path, video_path)
+
     def update_project_directories(
             self,
             *,
@@ -235,14 +254,14 @@ class Application(QObject):
         )
 
     # Used by SessionService
-    def open_video_from_path(self, path: str) -> None:
+    def open_video_from_path(self, path: str) -> bool:
         """
-        Open a video file and create a new session from the provided path.
+        Open a video file and return whether its session was registered.
 
         Args:
             path (str): The file path to the video.
         """
-        self.sm.create_session_from_video_path(path)
+        return self.sm.create_session_from_video_path(path)
 
     # Used by SessionService
     def initialize_active_session(self) -> None:

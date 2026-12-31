@@ -23,8 +23,9 @@ experiments can be refined without putting all of that complexity in the UI.
   and export blur.
 - Configure persistent app preferences and session defaults in a screen-bounded Settings dialog with
   a scrollable form.
-- Save and load `.blurzy` or JSON projects; import and export annotation and tracking layers as JSON
-  or CSV.
+- Drop videos or a `.blurzy` project into the window, reopen recent projects, and reconnect moved
+  videos with **File → Locate Missing Video**. Projects reference the footage rather than embedding it.
+- Exchange individual annotation layers as JSON or CSV. Use JSON to preserve empty frame results.
 - Keep long-running work off the UI thread and surface progress in the app.
 - Choose System, Light, or Dark appearance; use compact controls and
   canvas-scaled annotation outlines/captions that remain readable on 4K video.
@@ -146,8 +147,9 @@ here and areas where planned capabilities are already implemented.
 | Frame-aware tracking    | `TrackingWorker` decodes frames for configurable 128/256/512-D appearance embeddings |
 | Offline gap recovery    | Bidirectional tracklet stitching and Gaussian Smoothed Interpolation (GSI)           |
 | Privacy Shield          | Anti-shrink sizing, pre-detection backfill, post-detection hold, and safety padding  |
-| Preview and render      | Separate panels for Show Mask, Blur Preview, Box Border Width, and export blur       |
-| Project and layer files | `.blurzy`/JSON project persistence and JSON/CSV layer import/export                  |
+| Preview and render      | Separate preview and render controls, frame mask count, source and export blur status |
+| Project and layer files | `.blurzy`/JSON projects, unsaved-change prompts, missing video recovery and JSON/CSV layer exchange |
+
 ## Bugs
 
 | Bug                                                                                                                                     | Priority | Status                                   |

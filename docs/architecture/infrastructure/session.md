@@ -123,8 +123,10 @@ read, and mutate through store methods.
     `get_all_boxes_for_layer_as_dict_of_lists` does create one.
 
 `to_project_payload` and `load_project_payload` convert layers to and from plain
-dictionaries for [project files](project.md). Empty frames are omitted when
-saving, so "initialized but empty" is not preserved across a save.
+dictionaries for [project files](project.md). An initialized empty list survives
+save/load, preventing deleted B/D boxes from being seeded again. Store writes
+and in-place edits through `edit_data` advance the revision used by project
+prompts; passive compatibility seeding does not.
 
 ## Frame access
 

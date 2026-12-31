@@ -18,10 +18,10 @@ from PySide6.QtGui import QPixmap, QIcon, Qt, QPainter
 if TYPE_CHECKING:
     from pathlib import Path
     from PySide6.QtCore import QSize
-    from PySide6.QtWidgets import QColor
+    from PySide6.QtGui import QColor
 
 
-def create_tinted_icon(icon_path: Path, icon_size: QSize, normal_tint: QColor, disabled_tint:QColor) -> QIcon:
+def create_tinted_icon(icon_path: Path, icon_size: QSize, normal_tint: QColor, disabled_tint: QColor) -> QIcon:
     """
     Create normal, active, and disabled icon pixmaps tinted for the UI palette.
 
@@ -34,8 +34,19 @@ def create_tinted_icon(icon_path: Path, icon_size: QSize, normal_tint: QColor, d
     Returns:
         Tinted icon, or an empty icon if the source pixmap cannot be loaded.
     """
-    base_icon = QIcon(str(icon_path))
-    source = base_icon.pixmap(icon_size)
+    if icon_path.suffix.lower() == ".svg":
+        # The Qt SVG icon-engine plugin isn't available in every desktop build.
+        from PySide6.QtSvg import QSvgRenderer
+
+        renderer = QSvgRenderer(str(icon_path))
+        if not renderer.isValid():
+            return QIcon()
+        source = QPixmap(icon_size)
+        source.fill(Qt.GlobalColor.transparent)
+        with QPainter(source) as painter:
+            renderer.render(painter)
+    else:
+        source = QIcon(str(icon_path)).pixmap(icon_size)
     if source.isNull():
         return QIcon()
 

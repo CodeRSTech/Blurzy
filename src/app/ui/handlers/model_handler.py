@@ -83,6 +83,11 @@ class ModelHandler(QObject):
     def _connect_signals(self) -> None:
         self._controller.window.right_panel.model_changed.connect(self.on_model_changed)
 
+    @property
+    def is_loading(self) -> bool:
+        """Return whether a model load still owns a session or awaits UI cleanup."""
+        return self._model_load_thread is not None
+
     def close(self) -> None:
         """
         Close close.

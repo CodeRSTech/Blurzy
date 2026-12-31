@@ -17,7 +17,7 @@ restores whole sessions. Both are created by the `Application` facade.
 
 | Operation | Behaviour |
 | --- | --- |
-| `open_videos(paths)` | Opens each path through the facade; **skips already-open videos** (logged), raises `NoNewOpenedSessionsException` if none were new, and activates a session if none is active |
+| `open_videos(paths)` | Returns registered paths, skipping duplicates. If none opened, reports unreadable videos via `VideoFileOpenException` or duplicates via `NoNewOpenedSessionsException`. Activates a session if needed. |
 | `handle_active_session_changed(old, new)` | Delegates to the decode-worker manager |
 | `update_session_settings(s_id, **kwargs)` | Sets settings by name with validation (below) |
 | `session_by_id_has_*` | Read-only checks: buffered frame, running detection worker, running tracking worker |
@@ -83,12 +83,15 @@ Arrows show the control flow of loading. Dashed = exception path.
     without crashing. A failure in step 1 or in saving (for example `OSError`)
     propagates to the caller.
 
-!!! warning "Limitations"
-    - `ProjectStore.save` writes the target file directly, not via a temporary
-      file, so a crash mid-write can leave a damaged project.
-    - Videos are referenced by path; moving a video makes that session skip on
-      load.
-    - `clear_project` closes all sessions and resets the path and directories.
+The service keeps skipped entries for subsequent saves and explicit relinking.
+Relinking rejects paths already used by other sessions and checks that the
+saved frame indices fit. It cannot verify footage identity. Clearing the
+project discards both live and skipped entries and resets paths and directories.
+
+`has_unsaved_changes` compares session membership, layer revisions and processing
+settings against the last load or successful save. The service snapshots these
+before writing so concurrent changes remain unsaved. The store replaces the
+destination only after the temporary file is complete.
 
 See also [Infrastructure: project store](../../infrastructure/project.md),
 [Domain: project](../../domain/project.md), and the

@@ -33,9 +33,8 @@ they change:
 | Blur (render) | `blur_enabled` | **Yes**, decides whether any blur is applied |
 | Blur strength | `blur_strength` | **Yes** |
 
-Toggling the render Blur checkbox shows or hides the strength control and also
-sets the preview-blur checkbox to match, so the preview follows the render choice
-by default.
+Live blur requires both **Enable Blur** and **Blur Preview**. The mask summary
+reports the Render setting independently of preview toggles.
 
 ## Exporting one session
 
@@ -87,10 +86,11 @@ off the GUI thread; every progress and result signal is queued back to the GUI.
 The export panel has **no Cancel button**. The cancellation path exists for one
 trigger: closing the window.
 
-1. `UIController.on_close_requested` returns `True` if nothing is exporting.
-2. Otherwise `confirm_export_in_progress_exit` asks "An export is currently in
+1. If exporting, `confirm_export_in_progress_exit` asks "An export is currently in
    progress. Exit anyway?" (default **No**).
-3. On Yes the status shows "Cancelling export...", and `stop_exports(wait=True)`
+2. The controller checks unsaved changes. Cancelling here or failing to save
+   leaves the window open and does not stop an export.
+3. If still exporting on approved exit, `stop_exports(wait=True)`
    sets the worker's stop flag and **blocks the GUI thread** until the worker
    ends.
 4. The flag is checked once per frame inside the progress callback. It raises

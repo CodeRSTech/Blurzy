@@ -19,6 +19,20 @@ class _FakeSettings:
 
 
 class TestAppPreferencesStore:
+    def test_recent_projects_promote_normalized_paths_limit_history_and_clear_independently(self, tmp_path):
+        backend = _FakeSettings()
+        store = AppPreferencesStore(backend)
+        paths = [str(tmp_path / f"{idx}.blurzy") for idx in range(6)]
+        for path in paths:
+            store.remember_project(path)
+        store.remember_project(str(tmp_path / "folder" / ".." / "3.blurzy"))
+
+        reopened = AppPreferencesStore(backend)
+        assert reopened.recent_projects() == [paths[i] for i in (3, 5, 4, 2, 1)]
+        reopened.clear_recent_projects()
+        assert store.recent_projects() == []
+        assert store.load().last_project_directory == str(tmp_path)
+
     def test_load_uses_defaults_when_store_is_empty(self) -> None:
         preferences = AppPreferencesStore(_FakeSettings()).load()
 

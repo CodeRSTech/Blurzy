@@ -82,7 +82,7 @@ class TrackingWorkerManager:
             s_id=s_id,
             source_layer_name=source_layer_name,
         )
-        if not source_layer_data:
+        if not any(source_layer_data.values()):
             raise EmptyLayerException(
                 "Error while attempting to start tracking.",
                 layer_name=source_layer_name,

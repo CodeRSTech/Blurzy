@@ -99,6 +99,7 @@ class PreferencesHandler(QObject):
             return
 
         self._preferences = dialog.get_preferences()
+        self._preferences.last_project_directory = self._store.load().last_project_directory
         self._store.save(self._preferences)
         apply_application_theme(self._controller.q_app, self._preferences.default_theme)
         self._window.transport_panel.refresh_theme_icons()

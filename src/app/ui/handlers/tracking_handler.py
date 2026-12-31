@@ -496,8 +496,8 @@ class TrackingHandler(QObject):
             Exception: Propagates synchronization or rendering failures.
 
         Note:
-            The tracking tab is selected before rendering so its refreshed table
-            and frame boxes are immediately visible.
+            Only the active session changes the displayed tab. A tab change
+            triggers a redraw; an already visible tracking tab needs one here.
 
         Example:
             handler._on_tracking_finished(session_id)
@@ -518,10 +518,12 @@ class TrackingHandler(QObject):
         # ====================================================================
         # 3. RENDER FRAME WITH TRACKING RESULTS
         # ====================================================================
-        self._window.bottom_panel.data_tab.setCurrentIndex(
-            int(VideoDataLayerGroup.TRACKING)
-        )
-        self._controller.render_frame_for_session_id(s_id)
+        if s_id != self._app.active_session_id:
+            return
+        if self._window.active_tab_index == VideoDataLayerGroup.TRACKING:
+            self._controller.render_frame_for_session_id(s_id)
+        else:
+            self._window.bottom_panel.data_tab.setCurrentIndex(int(VideoDataLayerGroup.TRACKING))
 
     @Slot(str)
     def _on_tracking_failed(self, error: str) -> None:

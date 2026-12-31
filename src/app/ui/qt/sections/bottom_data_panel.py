@@ -17,6 +17,7 @@ from PySide6.QtCore import Signal, Slot, Qt, QSignalBlocker, QSize
 from PySide6.QtGui import QIcon, QPalette
 from PySide6.QtWidgets import (
     QHeaderView,
+    QLabel,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -27,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.domain import SessionId, VideoDataLayerGroup
+from app.domain import SessionId, VideoDataLayer, VideoDataLayerGroup
 from app.shared.distribution import bundled_resource_path
 from app.shared.logging_cfg import get_logger
 from app.ui.qt.shared.icons import create_tinted_icon
@@ -117,8 +118,8 @@ class BottomDataPanelContainer(QWidget):
         bottom_splitter = QSplitter(Qt.Orientation.Horizontal)
         bottom_splitter.addWidget(self.data_tab)
         bottom_splitter.addWidget(self.session_tab)
-        bottom_splitter.setStretchFactor(0, 6)
-        bottom_splitter.setStretchFactor(1, 5)
+        bottom_splitter.setStretchFactor(0, 2)
+        bottom_splitter.setStretchFactor(1, 1)
 
         action_row = create_hbox_layout(margins=(0, 0, 0, 0), spacing=2)
         for group in (
@@ -131,6 +132,13 @@ class BottomDataPanelContainer(QWidget):
             for button in group:
                 action_row.addWidget(button)
         action_row.addStretch()
+        self.mask_summary = QLabel()
+        self.mask_summary.setObjectName("mutedText")
+        self.mask_summary.setToolTip(
+            "Mask and export use reviewed tracks (D) if present anywhere in this video, "
+            "otherwise original tracks (C). Selecting detection outlines does not change the mask."
+        )
+        action_row.addWidget(self.mask_summary)
 
         bottom_layout.addWidget(bottom_splitter)
         bottom_layout.addLayout(action_row)
@@ -321,6 +329,7 @@ class BottomDataPanelContainer(QWidget):
             window.bbox_selection_state.clear()
 
         self._sync_selection_to_active_table([])
+        self._update_frame_box_buttons_state()
 
         active_tab_index = self.data_tab.currentIndex()
         self.tab_changed.emit(active_tab_index)
@@ -552,9 +561,23 @@ class BottomDataPanelContainer(QWidget):
 
     def update_video_related_widgets_state(self, is_enabled: bool = False) -> None:
         """
-        Compatibility hook for video-control state; currently performs no updates.
+        Disable annotation tables and actions until a video is open.
 
         Args:
-            is_enabled: Requested enabled state (currently unused).
+            is_enabled: Whether the project has any video sessions.
         """
-        pass
+        self.setEnabled(is_enabled)
+
+    def set_mask_summary(self, layer: VideoDataLayer, count: int, blur_enabled: bool) -> None:
+        """Show the actual mask input independently of the active annotation tab.
+
+        Args:
+            layer: Tracking layer supplying the mask.
+            count: Number of input boxes on this frame, not merged regions.
+            blur_enabled: Whether the Render blur switch is on.
+        """
+        source = "Reviewed tracks (D)" if layer == VideoDataLayer.D else "Original tracks (C)"
+        mask = f"{source}: {count} mask {'box' if count == 1 else 'boxes'}"
+        if not count:
+            mask = "No mask boxes on this frame"
+        self.mask_summary.setText(f"{mask}  |  Export blur: {'On' if blur_enabled else 'Off'}")

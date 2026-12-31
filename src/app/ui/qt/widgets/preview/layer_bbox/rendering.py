@@ -29,7 +29,7 @@ from app.ui.qt.widgets.preview.layer_bbox.constants import (
     _HANDLE_DRAW_R,
 )
 if TYPE_CHECKING:
-    from PySide6.QtGui import QPainter
+    from PySide6.QtGui import QPainter, QRegion
 
 
 def scale_bbox_border_width(border_width: int, displayed_video_height: int) -> int:
@@ -71,7 +71,16 @@ def draw_bbox_outline(
     painter.restore()
 
 
-def draw_bbox_caption(painter: QPainter, rect: QRect, color: QColor, caption: str, viewport: QRect) -> None:
+def draw_bbox_caption(
+    painter: QPainter,
+    rect: QRect,
+    color: QColor,
+    caption: str,
+    viewport: QRect,
+    *,
+    occupied: QRegion | None = None,
+    short_caption: str = "",
+) -> None:
     """Draw an opaque caption at UI font size, bounded by the visible canvas.
 
     Args:
@@ -80,30 +89,41 @@ def draw_bbox_caption(painter: QPainter, rect: QRect, color: QColor, caption: st
         color: Annotation color used for the caption's leading stripe.
         caption: Display ID, label, and confidence; long text is elided.
         viewport: Visible canvas used to bound caption size and placement.
+        occupied: Region of earlier labels, expanded in place after painting.
+        short_caption: Compact ID to try if the full caption would overlap.
 
     Note:
         Paint captions after all outlines so intersecting boxes do not draw
-        lines through text. Caption font size does not grow during zoom.
+        lines through text. Prefer positions above and below the box, then
+        omit a crowded caption rather than covering another. Draw selected
+        captions first to give them priority.
     """
     painter.save()
     font = painter.font()
     font.setBold(True)
     painter.setFont(font)
     metrics = QFontMetrics(font)
-    text = metrics.elidedText(caption, Qt.TextElideMode.ElideRight, min(280, viewport.width() - 16))
-    tag_width = min(viewport.width(), metrics.horizontalAdvance(text) + 14)
     tag_height = metrics.height() + 6
-    tag_x = max(viewport.left(), min(rect.left(), viewport.right() - tag_width + 1))
-    tag_y = rect.top() - tag_height
-    if tag_y < viewport.top():
-        tag_y = rect.top()
-    tag_y = max(viewport.top(), min(tag_y, viewport.bottom() - tag_height + 1))
-    tag_rect = QRect(tag_x, tag_y, tag_width, tag_height)
-    painter.fillRect(tag_rect, QColor("#151a22"))
-    painter.fillRect(QRect(tag_x, tag_y, 3, tag_height), color)
-    painter.setPen(QColor("#ffffff"))
-    painter.drawText(tag_rect.adjusted(8, 0, -4, 0), Qt.AlignmentFlag.AlignVCenter, text)
-    painter.restore()
+    try:
+        for label in (caption, short_caption):
+            if not label:
+                continue
+            text = metrics.elidedText(label, Qt.TextElideMode.ElideRight, min(280, viewport.width() - 16))
+            tag_width = min(viewport.width(), metrics.horizontalAdvance(text) + 14)
+            tag_x = max(viewport.left(), min(rect.left(), viewport.right() - tag_width + 1))
+            for tag_y in (rect.top() - tag_height, rect.bottom() + 1, max(rect.top(), viewport.top())):
+                tag_rect = QRect(tag_x, tag_y, tag_width, tag_height)
+                if not viewport.contains(tag_rect) or (occupied is not None and occupied.intersects(tag_rect)):
+                    continue
+                painter.fillRect(tag_rect, QColor("#151a22"))
+                painter.fillRect(QRect(tag_x, tag_y, 3, tag_height), color)
+                painter.setPen(QColor("#ffffff"))
+                painter.drawText(tag_rect.adjusted(8, 0, -4, 0), Qt.AlignmentFlag.AlignVCenter, text)
+                if occupied is not None:
+                    occupied |= tag_rect.adjusted(-2, -2, 2, 2)
+                return
+    finally:
+        painter.restore()
 
 
 def draw_active_bbox(painter: QPainter, rect: QRect, border_width: int = 2) -> None:

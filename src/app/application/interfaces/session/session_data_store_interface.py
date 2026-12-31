@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from typing import Protocol
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
+    from contextlib import AbstractContextManager
     from app.domain import VideoDataLayer, ListOfBoxes, ProcessingSettings, BBoxViewModel
 
 
@@ -33,6 +34,15 @@ class SessionDataStoreInterface(Protocol):
     """
 
     # ============================== READ ==============================
+
+    @property
+    def revision(self) -> int:
+        """Return the write generation used to detect unsaved layer changes."""
+        ...
+
+    def edit_data(self) -> AbstractContextManager[None]:
+        """Lock an in-place edit and advance the generation before mutation."""
+        ...
 
     def get_boxes_for_layer_at_frame_index_as_list(
         self, layer: VideoDataLayer, frame_index: int
@@ -305,6 +315,10 @@ class SessionDataStoreInterface(Protocol):
             layer: Layer whose stored data is replaced.
             boxes_dict: Replacement boxes keyed by zero-based frame index.
         """
+        ...
+
+    def initialize_review_frame(self, layer: VideoDataLayer, frame_index: int, boxes: ListOfBoxes) -> None:
+        """Seed an absent B/D frame without treating a compatibility read as an edit."""
         ...
 
     def overwrite_layer_at_index_with_boxes(

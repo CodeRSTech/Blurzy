@@ -10,6 +10,23 @@ recorded as part of the change, not reconstructed months later. See the
 
 - Added Zensical alongside MkDocs as a gradual documentation-build compatibility
   check, retaining MkDocs for the production Pages deployment.
+- Added a welcome screen, recent projects, local video and project drops, and
+  File menu shortcuts for exporting a video and quitting.
+- Added an unsaved indicator, Save/Discard/Cancel prompts and **Locate Missing
+  Video**. Partial projects retain unavailable sessions when saved.
+- Show the current frame's mask box count and export blur state below the
+  annotation tables. Prioritize selected captions in crowded previews.
+
+### Fixed
+
+- Write projects to a temporary file before replacing the destination. Preserve
+  cleared review frames across saves and empty detection results in JSON layer
+  exchange. Reject project JSON as a layer and prevent empty tracking input
+  from clearing previous tracks.
+- Clear the previous frame on New Project, refresh paused previews on tab
+  changes, report unreadable videos and apply defaults to newly opened paths.
+- Render toolbar icons when Qt's SVG icon engine is missing. Updated the
+  homepage and getting-started guide with real captures of the new interface.
 
 ## 1.2.0 - 2026-10-25
 

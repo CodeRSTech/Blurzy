@@ -6,6 +6,8 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
+
 
 class _QObjectStub:
     def __init__(self, *args, **kwargs):
@@ -53,6 +55,28 @@ class _FakeBox:
 
 
 class TestSessionDataStore:
+    @pytest.mark.parametrize("source,review", [(VideoDataLayer.A, VideoDataLayer.B), (VideoDataLayer.C, VideoDataLayer.D)])
+    def test_cleared_review_frame_survives_project_round_trip_without_reseeding(self, source, review):
+        from app.application.services.helpers.layer_seeding import seed_layer_frame_from_layer
+        from app.domain.export import ProcessingSettings
+
+        store = SessionDataStore(s_id=MagicMock())
+        session = SimpleNamespace(data=store, state=SimpleNamespace(settings=ProcessingSettings()))
+        store.add_box_to_layer_at_frame_index(source, 2, _FakeBox("only", 0.95, False))
+        baseline = store.revision
+        seed_layer_frame_from_layer(source, review, session, 2)
+        assert store.revision == baseline
+        assert store.delete_boxes_from_layer_by_id_at_frame_index(review, ["only"], 2)
+        assert store.revision > baseline
+
+        restored = SessionDataStore(s_id=MagicMock())
+        restored.load_project_payload(store.to_project_payload())
+        session.data = restored
+        seed_layer_frame_from_layer(source, review, session, 2)
+        assert restored.has_boxes_for_layer_at_frame_index(source, 2)
+        assert restored.has_frame_for_layer_at_frame_index(review, 2)
+        assert not restored.has_boxes_for_layer_at_frame_index(review, 2)
+
     def test_add_and_read_boxes_for_layer_and_frame(self):
         store = SessionDataStore(s_id=MagicMock())
         box = _FakeBox(key="k1", confidence=0.9, is_manual=False)

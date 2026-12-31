@@ -11,10 +11,8 @@ Context: Converts user actions and worker signals into application calls and UI 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-
-from typing import final, override
+import os
+from typing import TYPE_CHECKING, final, override
 
 from PySide6.QtCore import Slot, Qt, QObject
 
@@ -175,17 +173,24 @@ class SessionHandler(QObject):
             # ====================================================================
             # 1. STOP ALL EXISTING PLAYBACK
             # ====================================================================
-            self._app.stop_all_playback()
+            self._controller.playback_handler.stop_playback()
 
             # ====================================================================
             # 2. DELEGATE TO APP TO OPEN VIDEOS AND CREATE SESSIONS
             # ====================================================================
             # [NOTE] ``App.open_videos()`` cascades to ``SessionManager``, which
             # creates ``Session`` instances for each video path
+            unavailable = {os.path.normcase(path) for path in self._app.missing_project_videos}
+            if any(os.path.normcase(path) in unavailable for path in paths):
+                self._window.show_warning(
+                    "Video Already in Project",
+                    "Use File > Locate Missing Video to reopen this video with its saved annotations.",
+                )
+                return
             opened_paths = set(self._app.open_videos(paths))
 
             for session in self._controller.app.sm.all_sessions:
-                if str(session.s_id) in opened_paths:
+                if session.s_id.path in opened_paths:
                     self._controller.preferences_handler.apply_defaults_to_session(session.s_id)
 
             # ====================================================================
@@ -201,10 +206,14 @@ class SessionHandler(QObject):
 
             self.prepare_active_session_initial_frame_render()
             self.refresh_session_views()
+            open_paths = {session.s_id.path for session in sessions}
+            failed = [path for path in paths if path not in open_paths]
+            if failed:
+                self._window.show_warning("Could Not Open Videos", "\n".join(failed))
 
         except NoNewOpenedSessionsException as exc:
-            self._controller.window.show_info(title="Error!", msg=str(exc))
-            logger.info("Error while opening video(s)")
+            self._window.show_info("Videos Already Open", str(exc))
+            logger.info("No new video sessions: {}", exc)
         except (SessionAlreadyExistsException, VideoFileOpenException, VideoStreamStateException) as exc:
             self._controller.window.show_error("Open Video(s) Failed!", str(exc))
             logger.warning("Failed to open selected video(s): {}", exc)
@@ -248,7 +257,9 @@ class SessionHandler(QObject):
             # ====================================================================
             # 2. SET AS ACTIVE SESSION
             # ====================================================================
-            self._controller.app.active_session_id = s_id
+            if self._app.active_session_id != s_id:
+                self._window.reset_session_view()
+                self._controller.app.active_session_id = s_id
 
             # ====================================================================
             # 3. RESTORE SESSION SETTINGS TO UI
@@ -350,5 +361,4 @@ class SessionHandler(QObject):
             is_enabled
         )
 
-        # [TODO] Move this logic to ``UIController`` which will delegate
-        # to ``UIHandler`` for better separation of concerns
+        self._window.set_editor_visible(is_enabled)

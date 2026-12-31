@@ -3,8 +3,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPalette
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QColor, QDropEvent, QImage, QPainter, QPalette
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from app.shared.app_preferences import AppPreferences
@@ -13,9 +13,11 @@ from app.domain.views import BBoxViewModel
 from app.ui.qt.dialogs.preferences import PreferencesDialog
 from app.ui.qt.sections.bottom_data_panel import BottomDataPanelContainer
 from app.ui.qt.sections.right_panel import RightControlPanel
+from app.ui.qt.shared import apply_qt_ui_shortcuts
 from app.ui.qt.shared.theme import apply_application_theme
 from app.ui.qt.widgets.color_swatch_delegate import COLOR_SWATCH_ROLE, ColorSwatchDelegate
 from app.ui.qt.widgets.preview.preview_container import PreviewContainer
+from app.ui.qt.window.window import Window
 
 pytestmark = pytest.mark.skipif(not isinstance(QApplication, type), reason="Requires a real PySide6 installation")
 
@@ -143,7 +145,61 @@ def test_empty_preview_open_video_action_emits_request(qtbot) -> None:
         button.click()
 
 
-def test_preview_annotations_remain_readable_independently_of_source_resolution(qtbot) -> None:
+def test_window_routes_local_drops_and_refreshes_recent_actions(qtbot, tmp_path):
+    apply_qt_ui_shortcuts()
+    window = Window()
+    qtbot.addWidget(window)
+    window.resize(1300, 850)
+    window.set_editor_visible(False)
+    window.show()
+    preview = window.preview_container
+    opened = []
+    window.open_project_requested.connect(opened.append)
+    window.open_videos_requested.connect(opened.append)
+    project, video = tmp_path / "demo.blurzy", tmp_path / "clip.MP4"
+    project.touch()
+    video.touch()
+    project_url, video_url = (QUrl.fromLocalFile(str(path)) for path in (project, video))
+    for urls, accepted in (
+        ([project_url, video_url], False), ([QUrl("https://example.org/video.mp4")], False),
+        ([video_url], True), ([project_url], True),
+    ):
+        mime = QMimeData()
+        mime.setUrls(urls)
+        event = QDropEvent(QPointF(), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier)
+        window.dropEvent(event)
+        assert event.isAccepted() == accepted
+    assert opened == [[video_url.toLocalFile()], project_url.toLocalFile()]
+    window.set_recent_projects(["first.blurzy", "older.blurzy"])
+    window.set_recent_projects([str(project)])
+    preview._recent_buttons[0].click()
+    window.recent_menu.actions()[0].trigger()
+    assert opened[-2:] == [str(project), str(project)]
+    window.set_recent_projects([])
+    assert not window.recent_menu.isEnabled()
+    assert not preview._recent_section.isVisible()
+    assert not window.right_panel.isVisible()
+    assert not window.export_video_action.isEnabled()
+    window.set_missing_video_count(1)
+    assert preview.locate_video_button.isVisible()
+    window.set_missing_video_count(0)
+    window.set_editor_visible(True)
+    frame = QImage(640, 360, QImage.Format.Format_RGB32)
+    frame.fill(Qt.GlobalColor.green)
+    preview.set_image(frame)
+    qtbot.waitUntil(lambda: preview.grab().toImage().pixelColor(preview.rect().center()) == QColor("#00ff00"))
+    assert not preview.empty_state_layer.isVisible()
+    assert window.right_panel.isVisible()
+    window.reset_project_view()
+    window.set_editor_visible(False)
+    assert preview.empty_state_layer.isVisible()
+    assert not preview.locate_video_button.isVisible()
+    assert preview.grab().toImage().pixelColor(preview.rect().center()) != QColor("#00ff00")
+
+
+@pytest.mark.parametrize("selected", [False, True])
+def test_preview_annotations_remain_readable_independently_of_source_resolution(qtbot, selected) -> None:
     preview = PreviewContainer()
     qtbot.addWidget(preview)
     preview.resize(960, 540)
@@ -163,6 +219,7 @@ def test_preview_annotations_remain_readable_independently_of_source_resolution(
             key="box-1",
         )
         preview.set_annotations([box])
+        preview.set_selected_bbox_keys([box.key] if selected else [])
         preview.set_image(image)
         qtbot.wait(10)
 
@@ -177,7 +234,7 @@ def test_preview_annotations_remain_readable_independently_of_source_resolution(
             for offset in range(-5, 6)
         ]
         outline_samples.append(sample)
-        assert sample.count("#00ff00") >= 2
+        assert sample.count("#ff5050" if selected else "#00ff00") >= 2
         assert rendered.pixelColor(rect.left() + 4, rect.top() - 4).name() == "#151a22"
         assert image.pixelColor(width // 4, height // 4) == QColor(Qt.GlobalColor.white)
 
@@ -185,6 +242,29 @@ def test_preview_annotations_remain_readable_independently_of_source_resolution(
 
     preview.set_annotations([])
     assert not preview.bbox_layer._annotations
+
+
+def test_selected_caption_gets_first_position_and_neighbor_moves_below(qtbot):
+    preview = PreviewContainer()
+    qtbot.addWidget(preview)
+    preview.resize(960, 540)
+    image = QImage(960, 540, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.white)
+    preview.set_image(image)
+    preview.set_annotations([
+        BBoxViewModel(id=key, key=key, source=BoxSource.DETECTION, label="person",
+                      bbox_xyxy=(x, 150, x + 100, 300), confidence=0.8, color_hex=color)
+        for key, x, color in [("left", 200, "#00ff00"), ("right", 215, "#0000ff")]
+    ])
+    preview.set_selected_bbox_keys(["right"])
+    preview.show()
+    qtbot.wait(10)
+    layer = preview.bbox_layer
+    rendered = layer.grab().toImage()
+    left = layer._image_rect_to_widget_space(200, 150, 300, 300)
+    right = layer._image_rect_to_widget_space(215, 150, 315, 300)
+    assert rendered.pixelColor(right.left() + 1, right.top() - 5).name() == "#0000ff"
+    assert rendered.pixelColor(left.left() + 1, left.bottom() + 5).name() == "#00ff00"
 
 
 def test_intersecting_box_outlines_do_not_cross_captions(qtbot) -> None:
