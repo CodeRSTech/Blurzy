@@ -80,19 +80,21 @@ tooltips. Hover an annotation toolbar icon to see its action.
 
 ## Review and export
 
-???+ example "Typical workflow"
+???+ example "Overview of steps"
 
     1. Open a video.
-    2. Select an available YOLO, TorchVision, or MTCNN model, choose labels and
+    2. Select model, chosen labels and
        confidence, then run **Detect All Frames** and wait for completion.
-    3. Review detections in the editable detection layer, then choose Hungarian,
-       ByteTrack, DeepSORT, or BoT-SORT and run tracking.
-    4. Review and edit the resulting tracks in the editable tracking layer.
-    5. Adjust Preview controls for editor overlays and Render controls for
+    3. Review detections in the editable detection layer, adjust tracking settings and run **Start Tracking**.
+    4. Review/edit tracks from within the UI.
+    5. Adjust Preview and Render controls for
        exported-video blur.
-    6. Save the project when you want to preserve session state. Import or export
-       detection/tracking layers as JSON or CSV when exchanging annotations.
     7. Choose **File → Export Video** (`Ctrl+E`) and review the result.
+    
+    Save the project when you want to preserve session state.
+    
+    Import or export
+    detection/tracking layers as JSON or CSV when exchanging annotations.
 
 If stored detection results cover only part of the video, **Start Tracking**
 warns before replacing existing tracking output. **Okay** cancels by default;
@@ -110,7 +112,7 @@ the current frame, leaving that frame and original C output intact.
 
 <figure markdown="span">
   [![Zoomed editor showing two synthetic targets, one selected track and the matching Tracking results row](assets/screenshots/crossing-tracks.webp)](assets/screenshots/crossing-tracks.webp)
-  <figcaption>Two crossing targets from Blurzy-synthgen, tracked with Hungarian IoU. Here the table shows two tracks, but the status reads “Export blur: Off”.</figcaption>
+  <figcaption>Two crossing targets from  synthetic CGI data, tracked with Hungarian IoU. Here the table shows two tracks, but the status reads “Export blur: Off”.</figcaption>
 </figure>
 
 In crowded scenes, select a box to give its caption priority. Other captions
@@ -133,7 +135,7 @@ may move, shorten to an ID or disappear. The table still lists the boxes.
     If a provider is unavailable, consult its installation guidance and verify its
     model weights and hardware requirements.
 
-Appearance-aware tracking uses frame-derived 128-, 256-, or 512-dimensional
+Appearance-aware tracking uses frame-derived 128, 256, or 512-dimensional
 embeddings when a readable video path is available. Offline post-processing can
 stitch compatible tracklets in both temporal directions and apply Gaussian
 Smoothed Interpolation (GSI) across accepted gaps. Privacy Shield (Paranoid Mode)
