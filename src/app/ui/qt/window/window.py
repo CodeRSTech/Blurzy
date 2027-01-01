@@ -74,7 +74,7 @@ class Window(QtWidgets.QMainWindow):
         self._current_project_path = ""
 
         self.setAcceptDrops(True)
-        self.resize(1300, 850)
+        self.resize(1280, 720)
 
         self._init_sections()
         self._init_menu_actions()
