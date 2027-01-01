@@ -8,7 +8,7 @@ site_dir: site/docs
 
 theme:
   name: material
-  variant: classic
+  variant: modern
   custom_dir: docs/overrides
   logo: assets/logo.png
   favicon: assets/icon.ico
